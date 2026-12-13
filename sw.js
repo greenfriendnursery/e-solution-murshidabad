@@ -1,5 +1,5 @@
 /* E solution service worker */
-var CACHE = "esolution-v1";
+var CACHE = "esolution-v2";
 var SHELL = [
   "./",
   "./index.html",
@@ -39,6 +39,20 @@ self.addEventListener("fetch", function (e) {
         return res;
       }).catch(function () {
         return caches.match(req).then(function (r) { return r || caches.match("./index.html"); });
+      })
+    );
+    return;
+  }
+
+  /* published tender list: always try network first */
+  if (/\.json$/.test(url.pathname)) {
+    e.respondWith(
+      fetch(req).then(function (res) {
+        var copy = res.clone();
+        caches.open(CACHE).then(function (c) { c.put(req, copy); });
+        return res;
+      }).catch(function () {
+        return caches.match(req).then(function (r) { return r || new Response("[]", { headers: { "Content-Type": "application/json" } }); });
       })
     );
     return;
