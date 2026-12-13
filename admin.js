@@ -28,6 +28,7 @@
     $("#panel").style.display = "block";
     load();
     renderList();
+    loadAuto();
   }
   if (sessionStorage.getItem("es_admin_ok") === "1") unlock();
   $("#enter").addEventListener("click", function () {
@@ -162,6 +163,54 @@
       tenders = tenders.filter(function (t) { return t.id !== id; });
       save(); renderList();
     }
+  });
+
+  /* ---------- auto collected tenders ---------- */
+  var autoItems = [];
+  function renderAuto() {
+    var panel = $("#autoPanel");
+    if (!autoItems.length) { panel.style.display = "none"; return; }
+    $("#autoTotal").textContent = autoItems.length;
+    $("#autolist").innerHTML = autoItems.map(function (t, i) {
+      return '<div class="aitem">' +
+        '<div class="txt"><b>' + esc(t.title) + "</b>" +
+        "<small>শেষ " + esc(t.closingDate ? String(t.closingDate).replace("T", " ") : "—") +
+        (t.refNo ? " · " + esc(t.refNo) : "") + "</small></div>" +
+        '<div class="acts"><button class="mini" type="button" data-auto="' + i + '">➕ যোগ</button></div>' +
+      "</div>";
+    }).join("");
+    panel.style.display = "block";
+  }
+  function loadAuto() {
+    fetch("auto-tenders.json?v=" + Date.now(), { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        var arr = Array.isArray(d) ? d : (d && typeof d === "object" ? [d] : []);
+        autoItems = arr.filter(function (t) { return t && t.title; });
+        renderAuto();
+      })
+      .catch(function () {});
+  }
+
+  $("#autolist").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-auto]");
+    if (!b) return;
+    var t = autoItems[Number(b.getAttribute("data-auto"))];
+    if (!t) return;
+    $("#f_id").value = "";
+    $("#f_title").value = t.title || "";
+    $("#f_ref").value = t.refNo || "";
+    $("#f_org").value = t.org || "";
+    $("#f_val").value = t.value || "";
+    $("#f_close").value = toLocalInput(t.closingDate);
+    $("#f_open").value = toLocalInput(t.openingDate);
+    $("#f_src").value = t.sourceUrl || "https://wbtenders.gov.in/";
+    $("#f_sum").value = "";
+    $("#f_type").value = "department";
+    fillLocations("department");
+    $("#formTitle").textContent = "➕ নতুন টেন্ডার যোগ করুন";
+    $("#saveBtn").textContent = "সেভ করুন";
+    window.scrollTo({ top: 0, behavior: "smooth" });
   });
 
   /* ---------- import / export ---------- */
