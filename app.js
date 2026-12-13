@@ -5,7 +5,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
 
-  var TYPE_LABEL = { block: "ব্লক", municipality: "পৌরসভা", department: "দপ্তর" };
+  var TYPE_LABEL = { block: "ব্লক", municipality: "পৌরসভা", department: "দপ্তর", auto: "নতুন" };
   var STORE_TENDERS = "es_tenders_v1";
   var STORE_SAVED = "es_saved_v1";
   var STORE_DEMO_HIDE = "es_demo_hidden_v1";
@@ -61,21 +61,47 @@
   var saved = readJSON(STORE_SAVED, []);
   if (!Array.isArray(saved)) saved = [];
 
-  /* Published list lives in tenders.json (uploaded by admin).
+  /* Published lists:
+     - tenders.json     -> manually added / edited tenders (admin)
+     - auto-tenders.json -> collected automatically from the official portal
      If this device has its own edited copy, that wins. */
+  function fetchJson(url) {
+    return fetch(url, { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; });
+  }
+  function asArray(d) {
+    if (d && !Array.isArray(d) && typeof d === "object") return [d];
+    return Array.isArray(d) ? d : [];
+  }
+  function refKey(t) {
+    var a = String(t.refNo || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    var b = String(t.title || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    return a ? a + "|" + b : b;
+  }
   function loadPublished() {
     if (hasLocal) return;
-    fetch("tenders.json?v=" + Date.now(), { cache: "no-store" })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (d) {
-        if (d && !Array.isArray(d) && typeof d === "object") d = [d];
-        if (!Array.isArray(d) || !d.length) return;
-        tenders = d;
-        renderStats();
-        renderList();
-        syncDemoBanner();
-      })
-      .catch(function () {});
+    Promise.all([
+      fetchJson("tenders.json?v=" + Date.now()),
+      fetchJson("auto-tenders.json?v=" + Date.now())
+    ]).then(function (res) {
+      var manual = asArray(res[0]).filter(function (t) { return t && t.title; });
+      var auto = asArray(res[1]).filter(function (t) { return t && t.title; });
+      var seen = {};
+      var out = [];
+      manual.forEach(function (t) { var k = refKey(t); if (k) seen[k] = 1; out.push(t); });
+      auto.forEach(function (t) {
+        var k = refKey(t);
+        if (k && seen[k]) return;
+        if (k) seen[k] = 1;
+        out.push(t);
+      });
+      if (!out.length) return;
+      tenders = out;
+      renderStats();
+      renderList();
+      syncDemoBanner();
+    }).catch(function () {});
   }
 
   var state = { q: "", type: "all", loc: "all", sort: "closing", savedOnly: false };
@@ -145,7 +171,7 @@
 
   function cardHTML(t) {
     var isSaved = saved.indexOf(t.id) !== -1;
-    var loc = authName(t.type, t.location) || t.location || "";
+    var loc = t.type === "auto" ? "মুর্শিদাবাদ জেলা" : (authName(t.type, t.location) || t.location || "");
     return '' +
       '<article class="card" data-type="' + esc(t.type) + '" data-id="' + esc(t.id) + '">' +
         '<div class="card-top">' +
@@ -187,7 +213,7 @@
     for (var i = 0; i < tenders.length; i++) if (tenders[i].id === id) { t = tenders[i]; break; }
     if (!t) return;
     var isSaved = saved.indexOf(t.id) !== -1;
-    var loc = authName(t.type, t.location) || t.location || "";
+    var loc = t.type === "auto" ? "মুর্শিদাবাদ জেলা" : (authName(t.type, t.location) || t.location || "");
     var source = t.sourceUrl || "https://wbtenders.gov.in/";
     var sheet = $("#sheet");
     sheet.innerHTML = '' +
@@ -201,6 +227,7 @@
         dueBadge(t.closingDate) +
       "</div>" +
       (t.summary ? '<p style="margin:10px 0 0;color:#3D4C63;font-size:13.5px">' + esc(t.summary) + "</p>" : "") +
+      (t.auto ? '<p style="margin:8px 0 0;color:#7A5600;background:#FFF6DF;border:1px solid #F3D48A;border-radius:10px;padding:8px 10px;font-size:12px">🤖 স্বয়ংক্রিয়ভাবে সরকারি পোর্টাল থেকে এসেছে। দপ্তর ও টেন্ডার মূল্য এখনো যোগ হয়নি — পোর্টালে গিয়ে দেখুন।</p>' : "") +
       '<div class="detail-grid">' +
         "<div class=\"box\"><small>এলাকা / দপ্তর</small><b>" + esc(loc) + "</b></div>" +
         "<div class=\"box\"><small>রেফারেন্স নং</small><b>" + esc(t.refNo || "—") + "</b></div>" +
