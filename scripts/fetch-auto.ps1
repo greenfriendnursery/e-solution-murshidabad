@@ -36,18 +36,47 @@ function ConvertFrom-PortalDate {
 
 function Get-Feed {
   param([string]$Base, [string]$HomeUrl)
-  $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-  $null = Invoke-WebRequest -Uri $HomeUrl -UserAgent $UA -WebSession $session -UseBasicParsing -TimeoutSec 60
-  $resp = Invoke-WebRequest -Uri "$Base/nggepnic_home_service/home/get-home-page-active-tenders" `
-    -Method POST -Body "1" -ContentType "application/x-www-form-urlencoded" `
-    -Headers @{ "Referer" = $HomeUrl; "Accept" = "application/json, text/plain, */*" } `
-    -UserAgent $UA -WebSession $session -UseBasicParsing -TimeoutSec 60
-  $json = $resp.Content | ConvertFrom-Json
-  $tenders = @()
-  $corr = @()
-  if ($null -ne $json.latestTenders) { $tenders = @($json.latestTenders.latestTendersList) }
-  if ($null -ne $json.latestCorregendum) { $corr = @($json.latestCorregendum.latestCorregendumList) }
-  return @{ tenders = $tenders; corrigendums = $corr }
+  # curl.exe is used on purpose: the portal rejects .NET's default POST headers.
+  $stamp = [guid]::NewGuid().ToString("N")
+  $jar = Join-Path $env:TEMP ("es-cookie-" + $stamp + ".txt")
+  $outFile = Join-Path $env:TEMP ("es-feed-" + $stamp + ".json")
+  try {
+    $null = & curl.exe -s -c $jar -b $jar -o NUL --max-time 45 $HomeUrl
+    $null = & curl.exe -s -c $jar -b $jar -o NUL --max-time 45 "$Base/nggepnic_home_service/home/getToken"
+    $code = [string](& curl.exe -s -c $jar -b $jar -X POST `
+      -H "Content-Type: application/x-www-form-urlencoded" `
+      -H "Accept: application/json, text/plain, */*" `
+      -H "Referer: $HomeUrl" `
+      -H "Origin: $Base" `
+      --data "1" -o $outFile -w "%{http_code}" --max-time 45 `
+      "$Base/nggepnic_home_service/home/get-home-page-active-tenders")
+    $raw = ""
+    if (Test-Path -LiteralPath $outFile) { $raw = Get-Content -LiteralPath $outFile -Raw }
+    if ($code -ne "200") { throw ("HTTP " + $code + " for " + $Base) }
+    $json = $raw | ConvertFrom-Json
+    $tenders = @()
+    $corr = @()
+    if ($null -ne $json.latestTenders) { $tenders = @($json.latestTenders.latestTendersList) }
+    if ($null -ne $json.latestCorregendum) { $corr = @($json.latestCorregendum.latestCorregendumList) }
+    return @{ tenders = $tenders; corrigendums = $corr }
+  } finally {
+    Remove-Item -LiteralPath $jar -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
+  }
+}
+
+function Get-FeedWithRetry {
+  param([string]$Base, [string]$HomeUrl, [int]$Attempts = 3)
+  $last = $null
+  for ($i = 1; $i -le $Attempts; $i++) {
+    try { return Get-Feed -Base $Base -HomeUrl $HomeUrl }
+    catch {
+      $last = $_
+      Write-Output ("  retry " + $i + "/" + $Attempts + " for " + $Base)
+      Start-Sleep -Seconds (4 * $i)
+    }
+  }
+  throw $last
 }
 
 function Get-Key {
@@ -78,7 +107,7 @@ $extended = 0
 foreach ($src in $sources) {
   $feed = $null
   try {
-    $feed = Get-Feed -Base $src.base -HomeUrl $src.home
+    $feed = Get-FeedWithRetry -Base $src.base -HomeUrl $src.home
   } catch {
     Write-Output ("SOURCE FAILED " + $src.name + ": " + $_.Exception.Message)
     continue
