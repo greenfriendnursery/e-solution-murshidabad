@@ -56,14 +56,27 @@
   }
 
   /* ---------- data ---------- */
-  function loadTenders() {
-    var stored = readJSON(STORE_TENDERS, null);
-    if (Array.isArray(stored)) return stored;
-    return (window.DEMO_TENDERS || []).slice();
-  }
-  var tenders = loadTenders();
+  var hasLocal = Array.isArray(readJSON(STORE_TENDERS, null));
+  var tenders = hasLocal ? readJSON(STORE_TENDERS, []) : (window.DEMO_TENDERS || []).slice();
   var saved = readJSON(STORE_SAVED, []);
   if (!Array.isArray(saved)) saved = [];
+
+  /* Published list lives in tenders.json (uploaded by admin).
+     If this device has its own edited copy, that wins. */
+  function loadPublished() {
+    if (hasLocal) return;
+    fetch("tenders.json?v=" + Date.now(), { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (d && !Array.isArray(d) && typeof d === "object") d = [d];
+        if (!Array.isArray(d) || !d.length) return;
+        tenders = d;
+        renderStats();
+        renderList();
+        syncDemoBanner();
+      })
+      .catch(function () {});
+  }
 
   var state = { q: "", type: "all", loc: "all", sort: "closing", savedOnly: false };
 
@@ -319,7 +332,10 @@
     writeJSON(STORE_DEMO_HIDE, true);
     $("#demoBanner").style.display = "none";
   });
-  if (readJSON(STORE_DEMO_HIDE, false)) $("#demoBanner").style.display = "none";
+  function syncDemoBanner() {
+    var any = tenders.some(function (t) { return !!t.demo; });
+    $("#demoBanner").style.display = (!any || readJSON(STORE_DEMO_HIDE, false)) ? "none" : "";
+  }
 
   $$(".bottomnav button").forEach(function (b) {
     b.addEventListener("click", function () {
@@ -353,6 +369,8 @@
   renderStats();
   renderLocations();
   renderList();
+  loadPublished();
+  syncDemoBanner();
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", function () {
