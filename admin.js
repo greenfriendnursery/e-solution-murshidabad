@@ -166,10 +166,16 @@
 
   /* ---------- import / export ---------- */
   $("#exportBtn").addEventListener("click", function () {
-    var blob = new Blob([JSON.stringify(tenders, null, 2)], { type: "application/json" });
+    var pub = tenders.filter(function (t) { return !t.demo; });
+    if (!pub.length) { alert("আসল টেন্ডার নেই। আগে উপরের ফর্মে যোগ করুন।"); return; }
+    var msg = pub.length + "টি টেন্ডার ডাউনলোড হবে।" +
+      (tenders.length > pub.length ? "\n(" + (tenders.length - pub.length) + "টি ডেমো বাদ যাবে।)" : "") +
+      "\n\nএই tenders.json ফাইলটি GitHub-এ আপলোড করলেই সবাই দেখতে পাবে।";
+    if (!confirm(msg)) return;
+    var blob = new Blob([JSON.stringify(pub, null, 2)], { type: "application/json" });
     var a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "e-solution-tenders.json";
+    a.download = "tenders.json";
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1500);
   });
