@@ -158,6 +158,7 @@ main{max-width:var(--max);margin:0 auto;padding:16px 16px 96px}
 .card:hover{transform:translateY(-1px);box-shadow:0 10px 26px rgba(11,46,89,.1)}
 .card[data-type="municipality"]{border-left-color:#7A4BC2}
 .card[data-type="department"]{border-left-color:var(--green)}
+.card[data-type="auto"]{border-left-color:#D8A21A;background:linear-gradient(180deg,#FFFDF6 0%,#fff 42%)}
 .card-top{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:6px}
 .tag{
   font-size:10.5px;font-weight:900;letter-spacing:.3px;text-transform:uppercase;
@@ -165,6 +166,8 @@ main{max-width:var(--max);margin:0 auto;padding:16px 16px 96px}
 }
 .card[data-type="municipality"] .tag{background:#F0EAFB;color:#6B3AB5}
 .card[data-type="department"] .tag{background:#E6F5EE;color:#0B6B42}
+.card[data-type="auto"] .tag{background:#FFF1CC;color:#7A5600}
+.new-chip.active{background:#B8860B;border-color:#B8860B}
 .demo-tag{background:#FFF1CC;color:#7A5600}
 .card h3{
   font-size:15.5px;line-height:1.4;margin:0 0 5px;letter-spacing:-.15px;
