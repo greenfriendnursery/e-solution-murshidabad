@@ -1,0 +1,39 @@
+name: Auto tender update
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-tenders
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Collect Murshidabad tenders from the official portal
+        shell: pwsh
+        run: ./scripts/fetch-auto.ps1
+
+      - name: Commit auto-tenders.json if it changed
+        shell: pwsh
+        run: |
+          git config user.name "E solution bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add auto-tenders.json
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 0) {
+            Write-Output "No change - nothing to commit."
+            exit 0
+          }
+          git commit -m "auto: refresh tenders $(Get-Date -Format 'yyyy-MM-dd HH:mm') UTC"
+          git pull --rebase --autostash origin main
+          git push
