@@ -203,7 +203,7 @@ foreach ($v in $byId.Values) {
 $all = @($all | Sort-Object -Property closingDate | Select-Object -First 400)
 
 $outJson = ConvertTo-Json -InputObject $all -Depth 6
-if ([string]::IsNullOrWhiteSpace($outJson)) { $outJson = "[]" }
+if ($all.Count -eq 0 -or [string]::IsNullOrWhiteSpace($outJson)) { $outJson = "[]" }
 
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($autoPath, $outJson, $utf8)
