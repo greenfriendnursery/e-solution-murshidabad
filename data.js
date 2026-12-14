@@ -1,5 +1,31 @@
-/* E solution — Murshidabad tender app data
+/* E solution — tender app data
    Demo tenders are clearly marked. Real tenders can be added from admin.html */
+
+/* 21 districts of West Bengal — used by the automatic portal collector */
+window.DISTRICTS = [
+  ["murshidabad", "মুর্শিদাবাদ"],
+  ["malda", "মালদহ"],
+  ["nadia", "নদিয়া"],
+  ["birbhum", "বীরভূম"],
+  ["hooghly", "হুগলি"],
+  ["howrah", "হাওড়া"],
+  ["jalpaiguri", "জলপাইগুড়ি"],
+  ["jhargram", "ঝাড়গ্রাম"],
+  ["north-24-parganas", "উত্তর ২৪ পরগনা"],
+  ["paschim-bardhaman", "পশ্চিম বর্ধমান"],
+  ["paschim-medinipur", "পশ্চিম মেদিনীপুর"],
+  ["purba-bardhaman", "পূর্ব বর্ধমান"],
+  ["purba-medinipur", "পূর্ব মেদিনীপুর"],
+  ["purulia", "পুরুলিয়া"],
+  ["south-24-parganas", "দক্ষিণ ২৪ পরগনা"],
+  ["uttar-dinajpur", "উত্তর দিনাজপুর"],
+  ["alipurduar", "আলিপুরদুয়ার"],
+  ["bankura", "বাঁকুড়া"],
+  ["cooch-behar", "কোচবিহার"],
+  ["dakshin-dinajpur", "দক্ষিণ দিনাজপুর"],
+  ["darjeeling", "দার্জিলিং"]
+];
+
 window.AUTHORITIES = {
   blocks: [
     ["BELDANGA-I","বেলডাঙ্গা-I"],
