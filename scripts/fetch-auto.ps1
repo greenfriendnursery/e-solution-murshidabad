@@ -41,14 +41,14 @@ function Get-Feed {
   $jar = Join-Path $env:TEMP ("es-cookie-" + $stamp + ".txt")
   $outFile = Join-Path $env:TEMP ("es-feed-" + $stamp + ".json")
   try {
-    $null = & curl.exe -s -c $jar -b $jar -o NUL --max-time 45 $HomeUrl
-    $null = & curl.exe -s -c $jar -b $jar -o NUL --max-time 45 "$Base/nggepnic_home_service/home/getToken"
+    $null = & curl.exe -s -c $jar -b $jar -o NUL --max-time 25 $HomeUrl
+    $null = & curl.exe -s -c $jar -b $jar -o NUL --max-time 25 "$Base/nggepnic_home_service/home/getToken"
     $code = [string](& curl.exe -s -c $jar -b $jar -X POST `
       -H "Content-Type: application/x-www-form-urlencoded" `
       -H "Accept: application/json, text/plain, */*" `
       -H "Referer: $HomeUrl" `
       -H "Origin: $Base" `
-      --data "1" -o $outFile -w "%{http_code}" --max-time 45 `
+      --data "1" -o $outFile -w "%{http_code}" --max-time 25 `
       "$Base/nggepnic_home_service/home/get-home-page-active-tenders")
     $raw = ""
     if (Test-Path -LiteralPath $outFile) { $raw = Get-Content -LiteralPath $outFile -Raw }
@@ -66,16 +66,21 @@ function Get-Feed {
 }
 
 function Get-FeedWithRetry {
-  param([string]$Base, [string]$HomeUrl, [int]$Attempts = 3)
+  param([string]$Base, [string]$HomeUrl, [int]$Attempts = 2)
   $last = $null
   for ($i = 1; $i -le $Attempts; $i++) {
     try { return Get-Feed -Base $Base -HomeUrl $HomeUrl }
     catch {
       $last = $_
       Write-Output ("  retry " + $i + "/" + $Attempts + " for " + $Base)
-      Start-Sleep -Seconds (4 * $i)
+      Start-Sleep -Seconds (3 * $i)
     }
   }
+  # one short diagnostic line so failed runs explain themselves in the Actions log
+  try {
+    $diag = & curl.exe -s -o NUL -w "connect=%{http_code} dns=%{time_namelookup}s connect=%{time_connect}s tls=%{time_appconnect}s total=%{time_total}s" --max-time 15 $HomeUrl 2>&1
+    Write-Output ("  diag " + $Base + ": " + [string]$diag)
+  } catch { }
   throw $last
 }
 
@@ -204,3 +209,7 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($autoPath, $outJson, $utf8)
 
 Write-Output ("added=" + $added + " dup=" + $dups + " extended=" + $extended + " total=" + $all.Count)
+
+# GitHub's pwsh wrapper exits with $LASTEXITCODE, and curl returns non-zero on
+# timeouts. A portal being down must not fail the job, so reset it here.
+$global:LASTEXITCODE = 0
