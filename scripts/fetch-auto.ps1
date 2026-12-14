@@ -330,7 +330,7 @@ foreach ($v in $byId.Values) {
     if ($d -gt $cutoff) { $all += $v }
   } catch { }
 }
-$all = @($all | Sort-Object -Property closingDate | Select-Object -First 500)
+$all = @($all | Sort-Object -Property closingDate, refNo, title | Select-Object -First 500)
 
 $outJson = ConvertTo-Json -InputObject $all -Depth 6 -Compress
 if ($all.Count -eq 0 -or [string]::IsNullOrWhiteSpace($outJson)) { $outJson = "[]" }
