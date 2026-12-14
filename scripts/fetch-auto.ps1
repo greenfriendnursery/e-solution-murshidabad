@@ -1,7 +1,8 @@
-# E solution - auto tender collector (Murshidabad only)
-# Runs from GitHub Actions every 10 minutes. No captcha, no login.
+# E solution - auto tender collector (all 21 districts of West Bengal)
+# Runs from GitHub Actions / Windows Task Scheduler. No captcha, no login.
 # Reads the public "latest tenders" feed of the WB eProcurement portals,
-# keeps whatever looks like Murshidabad, and merges into auto-tenders.json
+# keeps every tender whose title/ref matches a district, block, municipality
+# or portal code, and merges it into auto-tenders.json.
 # Also applies corrigendums (date extensions) to tenders we already have.
 # NOTE: keep this file ASCII-only (Windows PowerShell 5.1 reads it as ANSI).
 
@@ -18,9 +19,114 @@ $sources = @(
   @{ name = "newportal"; base = "https://tenders.wb.gov.in"; home = "https://tenders.wb.gov.in/nggepnic/" }
 )
 
-# Murshidabad keywords (block / municipality / dept / district code)
-$districtPattern = "(?i)murshidabad|berhampore|behrampore|baharampur|kandi|jangipur|beldanga|domkal|domkol|lalgola|sagardighi|raghunathganj|jiaganj|azimganj|dhulian|khargram|burwan|nabagram|naoda|raninagar|suti|farakka|hariharpara|bhagawangola|bharatpur|samserganj|samsherganj|jalangi|\bmbd\b"
-if ($env:ES_TEST_ALL -eq "1") { $districtPattern = "(?i)." }
+# ---------- district detection ----------
+# weight 10 = the district's own name, 5 = portal short code, 1 = block / municipality.
+# The longest match wins, so "paschim medinipur" beats a stray "medinipur".
+$districtOrder = @(
+  "murshidabad", "malda", "nadia", "birbhum", "hooghly", "howrah", "jalpaiguri",
+  "jhargram", "north-24-parganas", "paschim-bardhaman", "paschim-medinipur",
+  "purba-bardhaman", "purba-medinipur", "purulia", "south-24-parganas",
+  "uttar-dinajpur", "alipurduar", "bankura", "cooch-behar",
+  "dakshin-dinajpur", "darjeeling"
+)
+
+$districtNames = @{
+  "murshidabad"        = "murshidabad"
+  "malda"              = "malda|malda district"
+  "nadia"              = "nadia"
+  "birbhum"            = "birbhum"
+  "hooghly"            = "hooghly|hugli"
+  "howrah"             = "howrah"
+  "jalpaiguri"         = "jalpaiguri"
+  "jhargram"           = "jhargram|jhargram district"
+  "north-24-parganas"  = "north 24 parganas|uttar 24 parganas|24 parganas north"
+  "paschim-bardhaman"  = "paschim bardhaman|west bardhaman"
+  "paschim-medinipur"  = "paschim medinipur|west midnapore|west medinipur"
+  "purba-bardhaman"    = "purba bardhaman|east bardhaman"
+  "purba-medinipur"    = "purba medinipur|east midnapore|east medinipur"
+  "purulia"            = "purulia|puruliya"
+  "south-24-parganas"  = "south 24 parganas|dakshin 24 parganas|24 parganas south"
+  "uttar-dinajpur"     = "uttar dinajpur|north dinajpur"
+  "alipurduar"         = "alipurduar|alipur duar"
+  "bankura"            = "bankura"
+  "cooch-behar"        = "cooch behar|coochbehar|cooch bihar"
+  "dakshin-dinajpur"   = "dakshin dinajpur|south dinajpur"
+  "darjeeling"         = "darjeeling"
+}
+
+$districtCodes = @{
+  "murshidabad"        = "mbd|mbzp"
+  "paschim-medinipur"  = "pmzp"
+  "north-24-parganas"  = "n24p"
+  "south-24-parganas"  = "s24p"
+  "purba-bardhaman"    = "pbzp"
+  "paschim-bardhaman"  = "aslzp|dgpzp"
+}
+
+$districtPlaces = @{
+  "birbhum"            = "suri|bolpur|rampurhat|sainthia|saithia|dubrajpur|nalhati|mayureswar|rajnagar|khoyrasol|labpur|illambazar|nanoor|mahammad bazar|mohammad bazar"
+  "hooghly"            = "chinsurah|chunchura|chandannagar|serampore|sreerampur|tarakeswar|arambagh|goghat|pursurah|dhaniakhali|polba|balagarh|pandua|haripal|singur|chanditala|jangipara|uttarpara"
+  "howrah"             = "bally|uluberia|amta|udaynara|udaynarayanpur|bagnan|shyampur|domjur|jagatballavpur|panchla|sankrail"
+  "jalpaiguri"         = "dhupguri|maynaguri|malbazar|nagrakata|rajganj|matiali|kranti|lataguri"
+  "jhargram"           = "binpur|jamboni|gopiballavpur|nayagram|belpahari"
+  "malda"              = "english bazar|old malda|chanchal|harishchandrapur|ratua|gazole|kaliachak|habibpur|bamongola|manikchak"
+  "murshidabad"        = "berhampore|behrampore|baharampur|kandi|jangipur|beldanga|domkal|domkol|lalgola|sagardighi|raghunathganj|jiaganj|azimganj|dhulian|khargram|burwan|nabagram|naoda|nowda|raninagar|suti|farakka|hariharpara|bhagawangola|bharatpur|samserganj|samsherganj|jalangi"
+  "nadia"              = "krishnanagar|ranaghat|naldanga|santipur|tehatta|karimpur|chapra|nakashipara|haringhata|chakdah|kalyani"
+  "north-24-parganas"  = "barasat|barrackpore|barrackpur|bidhannagar|basirhat|bongaon|bangaon|habra|hashnabad|amdanga|deganga|swarupnagar|baduria|haroa|minakhan|sandeshkhali"
+  "paschim-bardhaman"  = "asansol|durgapur|raniganj|jamuria|kulti|barabani|salanpur|pandabeswar|faridpur"
+  "paschim-medinipur"  = "kharagpur|midnapore|medinipur|ghatal|salbani|keshpur|dantan|sabang|debra|pingla|narayangarh|mohanpur|keshiary|chandrakona|garhbeta|garbeta"
+  "purba-bardhaman"    = "bardhaman|burdwan|katwa|kalna|memari|jamalpur|monteswar|ausgram|bhatar|raina|khandaghosh|galsi"
+  "purba-medinipur"    = "tamluk|haldia|contai|kanthi|egra|mecheda|panskura|mahishadal|nandigram|sutahata|ramnagar|bhagabanpur|moyna"
+  "purulia"            = "manbazar|jhalda|bagmundi|balarampur|barabazar|hura|kashipur|neturia|puncha|raghunathpur|santuri|arsha|adra"
+  "south-24-parganas"  = "diamond harbour|baruipur|canning|kakdwip|mathurapur|sonarpur|mandirbazar|magrahat|falta|namkhana|patharpratima|basanti|gosaba|joynagar|jaynagar|budgebudge"
+  "uttar-dinajpur"     = "raiganj|isampur|itahar|kaliaganj|hemtabad|chopra|goalpokhar|karandighi"
+  "alipurduar"         = "falakata|kalchini|kumargram|madarihat|birpara|hasimara"
+  "bankura"            = "khatra|indus|indas|sonamukhi|patrasayer|kotulpur|joypur|saltora|mejia|ranibandh|simlapal|taldangra|barjora|chhatna|gangajalghati|hirbandh|sarenga"
+  "cooch-behar"        = "dinhata|mathabhanga|mekliganj|sitai|sitalkuchi|tufanganj|halua"
+  "dakshin-dinajpur"   = "balurghat|gangarampur|bansihari|harirampur|kumarganj|hili|tapan"
+  "darjeeling"         = "siliguri|kurseong|mirik|bijonbari|bijanbari|kharibari|naxalbari|phansidewa|matigara|sukhia"
+}
+
+$districtRules = @()
+foreach ($id in $districtOrder) {
+  if ($districtNames.ContainsKey($id)) {
+    $districtRules += @{ id = $id; w = 10; pat = ($districtNames[$id] -replace ' ', '\s+') }
+  }
+  if ($districtCodes.ContainsKey($id)) {
+    $districtRules += @{ id = $id; w = 5; pat = ('\b(' + $districtCodes[$id] + ')\b') }
+  }
+  if ($districtPlaces.ContainsKey($id)) {
+    $districtRules += @{ id = $id; w = 1; pat = $districtPlaces[$id] }
+  }
+}
+
+function Get-DistrictId {
+  param([string]$text)
+  if ([string]::IsNullOrWhiteSpace($text)) { return $null }
+  $bestId = $null
+  $bestScore = 0
+  foreach ($rule in $districtRules) {
+    $m = [regex]::Match($text, $rule.pat, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    if (-not $m.Success) { continue }
+    $score = ($rule.w * 100) + $m.Length
+    if ($score -gt $bestScore) { $bestScore = $score; $bestId = $rule.id }
+  }
+  return $bestId
+}
+
+function Get-Category {
+  param([string]$title, [string]$ref)
+  $text = "$title $ref"
+  if ($text -match '(?i)municipality|municipal|pourasabha') { return "municipality" }
+  if ($ref -match '(?i)WBMAD|MUNICIPAL|POURASABHA') { return "municipality" }
+  if ($text -match '(?i)panchayat|panchayet|panchyat|\bgp\b|\bps\b|block') { return "block" }
+  if ($ref -match 'ZP|ZILLA|PANCHAYAT|\bGP\b|\bPS\b') { return "block" }
+  return "department"
+}
+
+if ($env:ES_TEST_ALL -eq "1") {
+  $districtRules = @(@{ id = "murshidabad"; w = 10; pat = "." })
+}
 
 function ConvertFrom-PortalDate {
   param([string]$s)
@@ -86,8 +192,7 @@ function Get-FeedWithRetry {
 
 function Get-Key {
   param($t)
-  if (-not [string]::IsNullOrWhiteSpace([string]$t.id)) { return "id:" + ([string]$t.id) }
-  return "ref:" + ([string]$t.referenceNo).ToUpperInvariant() + "|" + ([string]$t.tenderTitle).ToUpperInvariant()
+  return "ref:" + (([string]$t.referenceNo).ToUpperInvariant() -replace '[^A-Z0-9]', '') + "|" + (([string]$t.tenderTitle).ToUpperInvariant() -replace '[^A-Z0-9]', '')
 }
 
 # ---------- load existing ----------
@@ -103,11 +208,23 @@ if (Test-Path -LiteralPath $autoPath) {
 }
 
 $byId = @{}
-foreach ($item in $existing) { if ($item.id) { $byId[[string]$item.id] = $item } }
+$byKey = @{}
+$byRef = @{}
+foreach ($item in $existing) {
+  if ($item.id) { $byId[[string]$item.id] = $item }
+  $k = Get-Key $item
+  if ($k) { $byKey[$k] = $item }
+  $rk = ([string]$item.refNo).ToUpperInvariant() -replace '[^A-Z0-9]', ''
+  if ($rk) {
+    if (-not $byRef.ContainsKey($rk)) { $byRef[$rk] = @() }
+    $byRef[$rk] += $item
+  }
+}
 
 $added = 0
 $dups = 0
 $extended = 0
+$districtHits = @{}
 
 foreach ($src in $sources) {
   $feed = $null
@@ -123,16 +240,19 @@ foreach ($src in $sources) {
   foreach ($t in $feed.tenders) {
     $title = [string]$t.tenderTitle
     $ref = [string]$t.referenceNo
-    if ([string]::IsNullOrWhiteSpace($title)) { continue }
-    if (("$title $ref") -notmatch $districtPattern) { continue }
+    if ([string]::IsNullOrWhiteSpace($title) -and [string]::IsNullOrWhiteSpace($ref)) { continue }
+
+    $district = Get-DistrictId ("$title $ref")
+    if ([string]::IsNullOrWhiteSpace($district)) { continue }
 
     $closing = ConvertFrom-PortalDate ([string]$t.closingDate)
     if ($null -eq $closing) { continue }
     if ($closing -lt (Get-Date).AddDays(-2)) { continue }
 
     $key = Get-Key $t
-    $itemId = "auto-" + ([string]$t.id)
-    if ($byId.ContainsKey($itemId) -or $byId.ContainsKey($key)) { $dups++; continue }
+    $normRef = $ref.ToUpperInvariant() -replace '[^A-Z0-9]', ''
+    $itemId = "auto-" + $src.name + "-" + ([string]$t.id)
+    if ($byId.ContainsKey($itemId) -or $byKey.ContainsKey($key)) { $dups++; continue }
 
     $opening = ConvertFrom-PortalDate ([string]$t.BidOpeningDate)
 
@@ -141,8 +261,9 @@ foreach ($src in $sources) {
       title       = $title
       refNo       = $ref
       org         = ""
-      type        = "auto"
-      location    = "MURSHIDABAD"
+      type        = Get-Category $title $ref
+      location    = $district
+      district    = $district
       category    = ""
       value       = $null
       publishDate = $null
@@ -157,7 +278,13 @@ foreach ($src in $sources) {
     if ($null -ne $opening) { $item.openingDate = $opening.ToString("yyyy-MM-ddTHH:mm") }
 
     $byId[$itemId] = $item
+    $byKey[$key] = $item
+    if ($normRef) {
+      if (-not $byRef.ContainsKey($normRef)) { $byRef[$normRef] = @() }
+      $byRef[$normRef] += $item
+    }
     $added++
+    if ($districtHits.ContainsKey($district)) { $districtHits[$district]++ } else { $districtHits[$district] = 1 }
   }
 
   # corrigendums: only update tenders we already track (date extensions)
@@ -166,27 +293,30 @@ foreach ($src in $sources) {
     if ([string]::IsNullOrWhiteSpace($cRef)) { continue }
     $norm = ($cRef.ToUpperInvariant() -replace '[^A-Z0-9]', '')
 
-    $target = $null
-    foreach ($k in @($byId.Keys)) {
-      $v = $byId[$k]
-      $en = (([string]$v.refNo).ToUpperInvariant() -replace '[^A-Z0-9]', '')
-      if ($en.Length -ge 8 -and $norm.StartsWith($en)) { $target = $k; break }
+    $targets = @()
+    if ($byRef.ContainsKey($norm)) { $targets = @($byRef[$norm]) }
+    if (-not $targets.Count) {
+      foreach ($k in @($byRef.Keys)) {
+        if ($k.Length -ge 8 -and $norm.StartsWith($k)) { $targets = @($byRef[$k]); break }
+      }
     }
-    if ($null -eq $target) { continue }
+    if (-not $targets.Count) { continue }
 
     $newClose = ConvertFrom-PortalDate ([string]$c.closingDate)
     if ($null -eq $newClose) { continue }
-    $old = $byId[$target]
-    $oldClose = $null
-    try { $oldClose = [datetime]::ParseExact([string]$old.closingDate, "yyyy-MM-ddTHH:mm", [System.Globalization.CultureInfo]::InvariantCulture) } catch { }
-    if ($null -ne $oldClose -and $newClose -le $oldClose) { continue }
-
-    $old.closingDate = $newClose.ToString("yyyy-MM-ddTHH:mm")
     $newOpen = ConvertFrom-PortalDate ([string]$c.BidOpeningDate)
-    if ($null -ne $newOpen) { $old.openingDate = $newOpen.ToString("yyyy-MM-ddTHH:mm") }
-    $old.extended = $true
-    $byId[$target] = $old
-    $extended++
+
+    foreach ($target in $targets) {
+      $oldClose = $null
+      try { $oldClose = [datetime]::ParseExact([string]$target.closingDate, "yyyy-MM-ddTHH:mm", [System.Globalization.CultureInfo]::InvariantCulture) } catch { }
+      if ($null -ne $oldClose -and $newClose -le $oldClose) { continue }
+
+      $target.closingDate = $newClose.ToString("yyyy-MM-ddTHH:mm")
+      if ($null -ne $newOpen) { $target.openingDate = $newOpen.ToString("yyyy-MM-ddTHH:mm") }
+      $target.extended = $true
+      $byId[[string]$target.id] = $target
+      $extended++
+    }
   }
 }
 
@@ -200,7 +330,7 @@ foreach ($v in $byId.Values) {
     if ($d -gt $cutoff) { $all += $v }
   } catch { }
 }
-$all = @($all | Sort-Object -Property closingDate | Select-Object -First 400)
+$all = @($all | Sort-Object -Property closingDate | Select-Object -First 500)
 
 $outJson = ConvertTo-Json -InputObject $all -Depth 6
 if ($all.Count -eq 0 -or [string]::IsNullOrWhiteSpace($outJson)) { $outJson = "[]" }
@@ -208,7 +338,9 @@ if ($all.Count -eq 0 -or [string]::IsNullOrWhiteSpace($outJson)) { $outJson = "[
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($autoPath, $outJson, $utf8)
 
+$districtSummary = ($districtHits.GetEnumerator() | Sort-Object Name | ForEach-Object { $_.Key + ":" + $_.Value }) -join " "
 Write-Output ("added=" + $added + " dup=" + $dups + " extended=" + $extended + " total=" + $all.Count)
+if ($districtSummary) { Write-Output ("districts " + $districtSummary) }
 
 # GitHub's pwsh wrapper exits with $LASTEXITCODE, and curl returns non-zero on
 # timeouts. A portal being down must not fail the job, so reset it here.
