@@ -6,6 +6,7 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
 
   var TYPE_LABEL = { block: "ব্লক", municipality: "পৌরসভা", department: "দপ্তর", auto: "নতুন" };
+  var TYPE_BN = { block: "ব্লক", municipality: "পৌরসভা", department: "দপ্তর" };
   var STORE_TENDERS = "es_tenders_v1";
   var STORE_SAVED = "es_saved_v1";
   var STORE_DEMO_HIDE = "es_demo_hidden_v1";
@@ -54,10 +55,27 @@
     for (var i = 0; i < list.length; i++) if (list[i][0] === code) return list[i][1];
     return code || "";
   }
+  function districtBn(id) {
+    var list = window.DISTRICTS || [];
+    for (var i = 0; i < list.length; i++) if (list[i][0] === id) return list[i][1];
+    return "";
+  }
+  function districtOf(t) {
+    if (t.district) return t.district;
+    if (t.auto) return "murshidabad";
+    return "murshidabad";
+  }
+  /* auto tenders come from the portal without a clean type; fix them here */
+  function normalizeTender(t) {
+    if (t && t.auto && (!t.type || t.type === "auto")) t.type = t.cat || "department";
+    if (t && t.auto && !t.type) t.type = "department";
+    return t;
+  }
 
   /* ---------- data ---------- */
   var hasLocal = Array.isArray(readJSON(STORE_TENDERS, null));
   var tenders = hasLocal ? readJSON(STORE_TENDERS, []) : (window.DEMO_TENDERS || []).slice();
+  tenders = tenders.map(normalizeTender);
   var saved = readJSON(STORE_SAVED, []);
   if (!Array.isArray(saved)) saved = [];
 
@@ -86,8 +104,8 @@
       fetchJson("tenders.json?v=" + Date.now()),
       fetchJson("auto-tenders.json?v=" + Date.now())
     ]).then(function (res) {
-      var manual = asArray(res[0]).filter(function (t) { return t && t.title; });
-      var auto = asArray(res[1]).filter(function (t) { return t && t.title; });
+      var manual = asArray(res[0]).filter(function (t) { return t && t.title; }).map(normalizeTender);
+      var auto = asArray(res[1]).filter(function (t) { return t && t.title; }).map(normalizeTender);
       var seen = {};
       var out = [];
       manual.forEach(function (t) { var k = refKey(t); if (k) seen[k] = 1; out.push(t); });
@@ -107,25 +125,36 @@
     }).catch(function () {});
   }
 
-  var state = { q: "", type: "all", loc: "all", sort: "closing", savedOnly: false };
+  var state = { q: "", type: "all", loc: "all", district: "all", sort: "closing", savedOnly: false };
 
   /* ---------- render: stats ---------- */
   function renderStats() {
-    var now = Date.now();
     var active = 0, soon = 0;
+    var seenDistricts = {};
     tenders.forEach(function (t) {
       var d = daysLeft(t.closingDate);
       if (d == null || d < 0) return;
       active++;
       if (d <= 7) soon++;
+      var id = districtOf(t);
+      if (id) seenDistricts[id] = 1;
     });
-    var areas = 0;
-    if (window.AUTHORITIES) {
-      areas = (window.AUTHORITIES.blocks || []).length + (window.AUTHORITIES.municipalities || []).length + (window.AUTHORITIES.departments || []).length;
-    }
+    var areas = Object.keys(seenDistricts).length;
     $("#statActive").textContent = active;
     $("#statSoon").textContent = soon;
-    $("#statAreas").textContent = areas || 33;
+    $("#statAreas").textContent = areas || (window.DISTRICTS || []).length || 21;
+  }
+
+  /* ---------- render: district filter ---------- */
+  function renderDistricts() {
+    var sel = $("#districtFilter");
+    if (!sel) return;
+    var html = '<option value="all">সব জেলা</option>';
+    (window.DISTRICTS || []).forEach(function (d) {
+      html += '<option value="' + esc(d[0]) + '">' + esc(d[1]) + "</option>";
+    });
+    sel.innerHTML = html;
+    sel.value = state.district;
   }
 
   /* ---------- render: location filter ---------- */
@@ -158,10 +187,13 @@
     var q = state.q.trim().toLowerCase();
     var list = tenders.filter(function (t) {
       if (state.savedOnly && saved.indexOf(t.id) === -1) return false;
-      if (state.type !== "all" && t.type !== state.type) return false;
+      if (state.type === "auto") {
+        if (!t.auto) return false;
+      } else if (state.type !== "all" && t.type !== state.type) return false;
+      if (state.district !== "all" && districtOf(t) !== state.district) return false;
       if (state.loc !== "all" && t.location !== state.loc) return false;
       if (!q) return true;
-      var hay = [t.title, t.refNo, t.org, t.category, t.location, authName(t.type, t.location)].join(" ").toLowerCase();
+      var hay = [t.title, t.refNo, t.org, t.category, t.location, districtBn(districtOf(t)), authName(t.type, t.location)].join(" ").toLowerCase();
       return hay.indexOf(q) !== -1;
     });
     list.sort(function (a, b) {
@@ -174,11 +206,15 @@
 
   function cardHTML(t) {
     var isSaved = saved.indexOf(t.id) !== -1;
-    var loc = t.type === "auto" ? "মুর্শিদাবাদ জেলা" : (authName(t.type, t.location) || t.location || "");
+    var place = districtBn(districtOf(t));
+    var loc = t.auto ? place : (authName(t.type, t.location) || place || t.location || "");
+    if (place && loc && loc !== place) loc = place + " · " + loc;
+    if (!loc) loc = place;
     return '' +
-      '<article class="card" data-type="' + esc(t.type) + '" data-id="' + esc(t.id) + '">' +
+      '<article class="card" data-type="' + esc(t.type) + '"' + (t.auto ? ' data-auto="1"' : '') + ' data-id="' + esc(t.id) + '">' +
         '<div class="card-top">' +
           '<span class="tag">' + esc(TYPE_LABEL[t.type] || t.type) + "</span>" +
+          (t.auto ? '<span class="tag auto-tag">🤖 অটো</span>' : "") +
           (t.demo ? '<span class="tag demo-tag">ডেমো</span>' : "") +
           dueBadge(t.closingDate) +
         "</div>" +
@@ -216,7 +252,10 @@
     for (var i = 0; i < tenders.length; i++) if (tenders[i].id === id) { t = tenders[i]; break; }
     if (!t) return;
     var isSaved = saved.indexOf(t.id) !== -1;
-    var loc = t.type === "auto" ? "মুর্শিদাবাদ জেলা" : (authName(t.type, t.location) || t.location || "");
+    var place = districtBn(districtOf(t));
+    var loc = t.auto ? place : (authName(t.type, t.location) || place || t.location || "");
+    if (place && loc && loc !== place) loc = place + " · " + loc;
+    if (!loc) loc = place;
     var source = t.sourceUrl || "https://wbtenders.gov.in/";
     var sheet = $("#sheet");
     sheet.innerHTML = '' +
@@ -226,10 +265,11 @@
       "</div>" +
       '<div class="card-top">' +
         '<span class="tag">' + esc(TYPE_LABEL[t.type] || t.type) + "</span>" +
+        (t.auto ? '<span class="tag auto-tag">🤖 অটো</span>' : "") +
         (t.demo ? '<span class="tag demo-tag">ডেমো ডেটা</span>' : "") +
         dueBadge(t.closingDate) +
       "</div>" +
-      (t.summary ? '<p style="margin:10px 0 0;color:#3D4C63;font-size:13.5px">' + esc(t.summary) + "</p>" : "") +
+      (t.summary && !t.auto ? '<p style="margin:10px 0 0;color:#3D4C63;font-size:13.5px">' + esc(t.summary) + "</p>" : "") +
       (t.auto ? '<p style="margin:8px 0 0;color:#7A5600;background:#FFF6DF;border:1px solid #F3D48A;border-radius:10px;padding:8px 10px;font-size:12px">🤖 স্বয়ংক্রিয়ভাবে সরকারি পোর্টাল থেকে এসেছে। দপ্তর ও টেন্ডার মূল্য এখনো যোগ হয়নি — পোর্টালে গিয়ে দেখুন।</p>' : "") +
       '<div class="detail-grid">' +
         "<div class=\"box\"><small>এলাকা / দপ্তর</small><b>" + esc(loc) + "</b></div>" +
@@ -254,10 +294,10 @@
     $("#sheet").innerHTML = '' +
       '<div class="sheet-head"><h2 id="mTitle">E solution সম্পর্কে</h2>' +
       '<button class="close" type="button" data-close aria-label="বন্ধ">✕</button></div>' +
-      '<p style="font-size:13.5px;color:#3D4C63">E solution মুর্শিদাবাদ জেলার ব্লক, পৌরসভা ও দপ্তরভিত্তিক টেন্ডারের তথ্য এক জায়গায় দেখায়। উদ্দেশ্য — ঠিকাদার ও ব্যবসায়ীদের সময় বাঁচানো।</p>' +
+      '<p style="font-size:13.5px;color:#3D4C63">E solution পশ্চিমবঙ্গের ২১ জেলার সরকারি টেন্ডার এক জায়গায় দেখায় — জেলা, ব্লক, পৌরসভা ও দপ্তর অনুযায়ী। উদ্দেশ্য — ঠিকাদার ও ব্যবসায়ীদের সময় বাঁচানো।</p>' +
       '<div class="detail-grid">' +
-        '<div class="box"><small>কভারেজ</small><b>মুর্শিদাবাদ জেলা</b></div>' +
-        '<div class="box"><small>এলাকা</small><b>২৬ ব্লক · ৭ পৌরসভা</b></div>' +
+        '<div class="box"><small>কভারেজ</small><b>পশ্চিমবঙ্গের ২১ জেলা</b></div>' +
+        '<div class="box"><small>মুর্শিদাবাদ</small><b>২৬ ব্লক · ৭ পৌরসভা</b></div>' +
         '<div class="box"><small>তথ্যের উৎস</small><b>সরকারি পোর্টাল</b></div>' +
         '<div class="box"><small>ভাষা</small><b>বাংলা</b></div>' +
       "</div>" +
@@ -330,6 +370,19 @@
     renderList();
   });
 
+  var districtSel = $("#districtFilter");
+  if (districtSel) {
+    districtSel.addEventListener("change", function (e) {
+      state.district = e.target.value;
+      /* block / department list only makes sense inside Murshidabad */
+      if (state.district !== "all" && state.district !== "murshidabad") {
+        state.loc = "all";
+        $("#locFilter").value = "all";
+      }
+      renderList();
+    });
+  }
+
   $("#sortBy").addEventListener("change", function (e) {
     state.sort = e.target.value;
     renderList();
@@ -398,6 +451,7 @@
   /* init */
   renderStats();
   renderLocations();
+  renderDistricts();
   renderList();
   loadPublished();
   syncDemoBanner();
