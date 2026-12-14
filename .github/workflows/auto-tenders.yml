@@ -19,7 +19,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Collect Murshidabad tenders from the official portal
+      - name: Collect tenders of all 21 districts from the official portal
         shell: pwsh
         run: ./scripts/fetch-auto.ps1
 
