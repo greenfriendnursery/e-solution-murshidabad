@@ -332,7 +332,7 @@ foreach ($v in $byId.Values) {
 }
 $all = @($all | Sort-Object -Property closingDate | Select-Object -First 500)
 
-$outJson = ConvertTo-Json -InputObject $all -Depth 6
+$outJson = ConvertTo-Json -InputObject $all -Depth 6 -Compress
 if ($all.Count -eq 0 -or [string]::IsNullOrWhiteSpace($outJson)) { $outJson = "[]" }
 
 $utf8 = New-Object System.Text.UTF8Encoding($false)
