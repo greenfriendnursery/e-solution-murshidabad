@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>E solution — মুর্শিদাবাদ টেন্ডার</title>
-<meta name="description" content="মুর্শিদাবাদ জেলার ব্লক, পৌরসভা ও দপ্তরভিত্তিক সরকারি টেন্ডারের তথ্য এক জায়গায় — তারিখ, মূল্য ও অফিসিয়াল লিংকসহ।">
+<title>E solution — পশ্চিমবঙ্গের ২১ জেলার টেন্ডার</title>
+<meta name="description" content="পশ্চিমবঙ্গের ২১ জেলার ব্লক, পৌরসভা ও দপ্তরভিত্তিক সরকারি টেন্ডারের তথ্য এক জায়গায় — শেষ তারিখ, রেফারেন্স নম্বর ও অফিসিয়াল লিংকসহ।">
 <meta name="theme-color" content="#0B2E59">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -22,7 +22,7 @@
       <div class="logo">ES</div>
       <div>
         <b>E solution</b>
-        <span>মুর্শিদাবাদ টেন্ডার</span>
+        <span>পশ্চিমবঙ্গ · ২১ জেলা</span>
       </div>
     </div>
     <div class="top-actions">
@@ -35,13 +35,13 @@
 
 <section class="hero">
   <div class="hero-in">
-    <div class="kicker">📍 শুধু মুর্শিদাবাদ</div>
-    <h1>মুর্শিদাবাদের সব টেন্ডার,<br>এক জায়গায়</h1>
-    <p>ব্লক, পৌরসভা ও দপ্তর অনুযায়ী টেন্ডার খুঁজুন। শেষ তারিখ, মূল্য ও অফিসিয়াল লিংক — সব একসাথে।</p>
+    <div class="kicker">📍 পশ্চিমবঙ্গ · ২১ জেলা</div>
+    <h1>২১ জেলার টেন্ডার,<br>এক জায়গায়</h1>
+    <p>জেলা, ব্লক, পৌরসভা ও দপ্তর অনুযায়ী টেন্ডার খুঁজুন। শেষ তারিখ, রেফারেন্স নম্বর ও অফিসিয়াল লিংক — সব একসাথে।</p>
     <div class="stats">
       <div class="stat"><b id="statActive">0</b><span>চলমান টেন্ডার</span></div>
       <div class="stat"><b id="statSoon">0</b><span>৭ দিনে শেষ</span></div>
-      <div class="stat"><b id="statAreas">33</b><span>এলাকা ও দপ্তর</span></div>
+      <div class="stat"><b id="statAreas">21</b><span>জেলা কভার</span></div>
     </div>
   </div>
 </section>
@@ -66,8 +66,11 @@
       <button class="chip" data-type="municipality" type="button">পৌরসভা</button>
       <button class="chip" data-type="department" type="button">দপ্তর</button>
       <button class="chip new-chip" data-type="auto" type="button">🆕 নতুন</button>
-      <select id="locFilter" aria-label="এলাকা">
-        <option value="all">সব এলাকা</option>
+      <select id="districtFilter" aria-label="জেলা">
+        <option value="all">সব জেলা</option>
+      </select>
+      <select id="locFilter" aria-label="ব্লক ও দপ্তর">
+        <option value="all">মুর্শিদাবাদের সব ব্লক/দপ্তর</option>
       </select>
     </div>
   </div>
@@ -91,7 +94,7 @@
     <a href="https://wbtenders.gov.in/" target="_blank" rel="noopener">wbtenders.gov.in</a> এবং
     <a href="https://tenders.wb.gov.in/" target="_blank" rel="noopener">tenders.wb.gov.in</a>।
   </div>
-  <div>© 2026 E solution · মুর্শিদাবাদ · <a href="admin.html">অ্যাডমিন</a></div>
+  <div>© 2026 E solution · পশ্চিমবঙ্গ · <a href="admin.html">অ্যাডমিন</a></div>
 </footer>
 
 <nav class="bottomnav" aria-label="নেভিগেশন">
