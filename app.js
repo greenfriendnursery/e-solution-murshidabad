@@ -79,6 +79,7 @@
     var b = String(t.title || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
     return a ? a + "|" + b : b;
   }
+  var seenAutoCount = -1;
   function loadPublished() {
     if (hasLocal) return;
     Promise.all([
@@ -97,6 +98,8 @@
         out.push(t);
       });
       if (!out.length) return;
+      if (seenAutoCount >= 0 && out.length > seenAutoCount) toast("🆕 নতুন টেন্ডার যোগ হয়েছে");
+      seenAutoCount = out.length;
       tenders = out;
       renderStats();
       renderList();
@@ -398,6 +401,12 @@
   renderList();
   loadPublished();
   syncDemoBanner();
+
+  /* keep an open app fresh: new tenders appear without reloading */
+  setInterval(function () { if (!document.hidden) loadPublished(); }, 5 * 60 * 1000);
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) loadPublished();
+  });
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", function () {
