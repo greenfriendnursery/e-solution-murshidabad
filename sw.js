@@ -1,5 +1,5 @@
 /* E solution service worker */
-var CACHE = "esolution-v4";
+var CACHE = "esolution-v5";
 var SHELL = [
   "./",
   "./index.html",
