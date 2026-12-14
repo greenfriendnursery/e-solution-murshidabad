@@ -57,6 +57,16 @@ python -m http.server 8080
 powershell -ExecutionPolicy Bypass -File scripts/fetch-auto.ps1
 ```
 
+### এই পিসি থেকেও চলছে (নতুন পোর্টালের জন্য)
+GitHub-এর সার্ভার থেকে `tenders.wb.gov.in` এ পৌঁছানো যায় না (ব্লক)। তাই এই পিসিতে ১৫ মিনিট পরপর
+`scripts/run-local.ps1` চলে — Windows Task Scheduler-এ নাম **“E solution auto tenders”**।
+এটা দুটো পোর্টালই পড়ে, বদল হলে `auto-tenders.json` GitHub-এ পুশ করে। লগ: `scripts/auto-log.txt`।
+
+```powershell
+schtasks /Query /TN "E solution auto tenders"   # চালু আছে কি না
+schtasks /Run   /TN "E solution auto tenders"   # সাথে সাথে একবার চালান
+```
+
 ## ডেমো ডেটা
 `data.js`-এ ৯টি নমুনা টেন্ডার আছে, প্রতিটিতে `demo: true`। অ্যাডমিন থেকে যোগ করা টেন্ডার `localStorage`-এ থাকে।
 
