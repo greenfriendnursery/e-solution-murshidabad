@@ -3,12 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>E solution — পশ্চিমবঙ্গের ২১ জেলার টেন্ডার</title>
-<meta name="description" content="পশ্চিমবঙ্গের ২১ জেলার ব্লক, পৌরসভা ও দপ্তরভিত্তিক সরকারি টেন্ডারের তথ্য এক জায়গায় — শেষ তারিখ, রেফারেন্স নম্বর ও অফিসিয়াল লিংকসহ।">
-<meta name="theme-color" content="#0B2E59">
+<title>E solution.in — পশ্চিমবঙ্গের ২১ জেলার টেন্ডার</title>
+<meta name="description" content="E solution.in — পশ্চিমবঙ্গের ২১ জেলার ব্লক, পৌরসভা ও দপ্তরভিত্তিক সরকারি টেন্ডারের তথ্য এক জায়গায়, শেষ তারিখ ও রেফারেন্স নম্বরসহ।">
+<meta name="theme-color" content="#c2410c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="E solution">
+<meta name="apple-mobile-web-app-title" content="E solution.in">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -21,88 +24,171 @@
     <div class="brand">
       <div class="logo">ES</div>
       <div>
-        <b>E solution</b>
+        <b>E solution.in</b>
         <span>পশ্চিমবঙ্গ · ২১ জেলা</span>
       </div>
     </div>
     <div class="top-actions">
       <button class="install-btn" id="installBtn" type="button">⬇️ অ্যাপ ইনস্টল</button>
-      <button class="icon-btn" id="infoBtn" type="button" aria-label="তথ্য">ℹ️</button>
-      <a class="icon-btn" href="admin.html" aria-label="অ্যাডমিন" title="অ্যাডমিন">⚙️</a>
+      <a class="icon-btn hidden" id="adminLink" href="admin.html" aria-label="অ্যাডমিন" title="অ্যাডমিন">⚙️</a>
+      <button class="user-chip hidden" id="userChip" type="button" aria-label="আমার সাবস্ক্রিপশন"></button>
+      <button class="logout-btn hidden" id="logoutBtn" type="button">লগআউট</button>
     </div>
   </div>
 </header>
 
-<section class="hero">
-  <div class="hero-in">
-    <div class="kicker">📍 পশ্চিমবঙ্গ · ২১ জেলা</div>
-    <h1>২১ জেলার টেন্ডার,<br>এক জায়গায়</h1>
-    <p>জেলা, ব্লক, পৌরসভা ও দপ্তর অনুযায়ী টেন্ডার খুঁজুন। শেষ তারিখ, রেফারেন্স নম্বর ও অফিসিয়াল লিংক — সব একসাথে।</p>
-    <div class="stats">
-      <div class="stat"><b id="statActive">0</b><span>চলমান টেন্ডার</span></div>
-      <div class="stat"><b id="statSoon">0</b><span>৭ দিনে শেষ</span></div>
-      <div class="stat"><b id="statAreas">21</b><span>জেলা কভার</span></div>
+<!-- 1. Public gate: login / register / plans -->
+<section id="authGate" class="gate-wrap hidden">
+  <div class="hero-card">
+    <div class="hero-copy">
+      <span class="pill-badge">🔒 মেম্বার-অনলি টেন্ডার পোর্টাল</span>
+      <h2>পশ্চিমবঙ্গের ২১ জেলার সরকারি টেন্ডার — এক জায়গায়</h2>
+      <p>জেলা, ব্লক, পৌরসভা ও দপ্তর অনুযায়ী টেন্ডার খুঁজুন — শেষ তারিখ, রেফারেন্স নম্বর ও অফিসিয়াল লিংকসহ। মেম্বারশিপ নিলে সব টেন্ডার আনলক হবে।</p>
+      <div class="hero-highlights">
+        <div class="highlight-item">✅ ২১ জেলার ব্লক, পৌরসভা ও দপ্তরভিত্তিক টেন্ডার</div>
+        <div class="highlight-item">✅ নতুন টেন্ডার, শেষ তারিখ ও রেফারেন্স নম্বরসহ</div>
+        <div class="highlight-item">✅ অ্যাডমিন যাচাইকৃত সাবস্ক্রিপশন</div>
+      </div>
+    </div>
+
+    <div class="auth-card">
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab-btn active" data-auth-tab="login">লগইন করুন</button>
+        <button type="button" class="auth-tab-btn" data-auth-tab="register">নতুন অ্যাকাউন্ট খুলুন</button>
+      </div>
+
+      <form id="loginForm" class="stack-form">
+        <label>
+          ইমেইল আইডি
+          <input type="email" name="email" required placeholder="name@company.com" autocomplete="email">
+        </label>
+        <label>
+          পাসওয়ার্ড
+          <input type="password" name="password" required placeholder="পাসওয়ার্ড লিখুন" autocomplete="current-password">
+        </label>
+        <button type="submit" class="btn primary btn-full">লগইন করুন</button>
+      </form>
+
+      <form id="registerForm" class="stack-form hidden">
+        <label>
+          আপনার নাম *
+          <input type="text" name="name" required placeholder="যেমন: সুব্রত রায়">
+        </label>
+        <label>
+          ফার্ম / কোম্পানির নাম
+          <input type="text" name="company_name" placeholder="যেমন: Roy Construction">
+        </label>
+        <div class="grid-2">
+          <label>
+            মোবাইল নম্বর *
+            <input type="tel" name="phone" required placeholder="98XXXXXXXX">
+          </label>
+          <label>
+            ইমেইল *
+            <input type="email" name="email" required placeholder="you@domain.com" autocomplete="email">
+          </label>
+        </div>
+        <div class="grid-2">
+          <label>
+            পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) *
+            <input type="password" name="password" required minlength="6" placeholder="******" autocomplete="new-password">
+          </label>
+          <label>
+            পছন্দের প্ল্যান
+            <select name="plan_id" id="registerPlanSelect"></select>
+          </label>
+        </div>
+        <button type="submit" class="btn primary btn-full">রেজিস্ট্রেশন ও পেমেন্ট ধাপে যান</button>
+      </form>
     </div>
   </div>
+
+  <section class="section-block">
+    <div class="section-head">
+      <h3>সাবস্ক্রিপশন প্ল্যানসমূহ</h3>
+      <p>সক্রিয় সাবস্ক্রিপশন ছাড়া টেন্ডার তালিকা দেখা যাবে না — শুধু পেইড মেম্বারদের জন্য।</p>
+    </div>
+    <div id="publicPlansGrid" class="plans-grid"></div>
+  </section>
 </section>
 
-<main>
-  <div class="demo-banner" id="demoBanner">
-    <span>🧪</span>
-    <div><b>ডেমো মোড:</b> নিচের টেন্ডারগুলো নমুনা, আসল নয়। অ্যাডমিন প্যানেল থেকে আসল টেন্ডার যোগ করুন।</div>
-    <button class="x" id="closeDemo" type="button" aria-label="বন্ধ">✕</button>
-  </div>
+<!-- 2. Paywall: logged in, subscription not active -->
+<section id="paywallView" class="gate-wrap hidden"></section>
 
-  <div class="toolbar">
-    <div class="searchrow">
-      <label class="searchbox">
-        <span>🔍</span>
-        <input id="q" type="search" placeholder="টেন্ডার, দপ্তর বা এলাকা খুঁজুন…" autocomplete="off">
-      </label>
+<!-- 3. Member app -->
+<div id="appShell" class="hidden">
+  <section class="hero">
+    <div class="hero-in">
+      <div class="kicker">📍 পশ্চিমবঙ্গ · ২১ জেলা</div>
+      <h1>২১ জেলার টেন্ডার,<br>এক জায়গায়</h1>
+      <p>জেলা, ব্লক, পৌরসভা ও দপ্তর অনুযায়ী টেন্ডার খুঁজুন। শেষ তারিখ, রেফারেন্স নম্বর ও অফিসিয়াল লিংক — সব একসাথে।</p>
+      <div class="stats">
+        <div class="stat"><b id="statActive">0</b><span>চলমান টেন্ডার</span></div>
+        <div class="stat"><b id="statSoon">0</b><span>৭ দিনে শেষ</span></div>
+        <div class="stat"><b id="statAreas">21</b><span>জেলা কভার</span></div>
+      </div>
     </div>
-    <div class="filterrow" id="typeFilters">
-      <button class="chip active" data-type="all" type="button">সব</button>
-      <button class="chip" data-type="block" type="button">ব্লক</button>
-      <button class="chip" data-type="municipality" type="button">পৌরসভা</button>
-      <button class="chip" data-type="department" type="button">দপ্তর</button>
-      <button class="chip new-chip" data-type="auto" type="button">🆕 নতুন</button>
-      <select id="districtFilter" aria-label="জেলা">
-        <option value="all">সব জেলা</option>
-      </select>
-      <select id="locFilter" aria-label="ব্লক ও দপ্তর">
-        <option value="all">মুর্শিদাবাদের সব ব্লক/দপ্তর</option>
+  </section>
+
+  <main>
+    <div class="demo-banner" id="demoBanner" style="display:none">
+      <span>🧪</span>
+      <div><b>ডেমো মোড:</b> নিচের টেন্ডারগুলো নমুনা, আসল নয়।</div>
+      <button class="x" id="closeDemo" type="button" aria-label="বন্ধ">✕</button>
+    </div>
+
+    <div class="toolbar">
+      <div class="searchrow">
+        <label class="searchbox">
+          <span>🔍</span>
+          <input id="q" type="search" placeholder="টেন্ডার, দপ্তর বা এলাকা খুঁজুন…" autocomplete="off">
+        </label>
+      </div>
+      <div class="filterrow" id="typeFilters">
+        <button class="chip active" data-type="all" type="button">সব</button>
+        <button class="chip" data-type="block" type="button">ব্লক</button>
+        <button class="chip" data-type="municipality" type="button">পৌরসভা</button>
+        <button class="chip" data-type="department" type="button">দপ্তর</button>
+        <button class="chip new-chip" data-type="auto" type="button">🆕 নতুন</button>
+        <select id="districtFilter" aria-label="জেলা">
+          <option value="all">সব জেলা</option>
+        </select>
+        <select id="locFilter" aria-label="ব্লক ও দপ্তর">
+          <option value="all">মুর্শিদাবাদের সব ব্লক/দপ্তর</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="listhead">
+      <h2>টেন্ডার তালিকা</h2>
+      <span id="count">0টি</span>
+      <select id="sortBy" aria-label="সাজান">
+        <option value="closing">শেষ তারিখ আগে</option>
+        <option value="publish">নতুন আগে</option>
+        <option value="value">বড় মূল্য আগে</option>
       </select>
     </div>
-  </div>
 
-  <div class="listhead">
-    <h2>টেন্ডার তালিকা</h2>
-    <span id="count">0টি</span>
-    <select id="sortBy" aria-label="সাজান">
-      <option value="closing">শেষ তারিখ আগে</option>
-      <option value="publish">নতুন আগে</option>
-      <option value="value">বড় মূল্য আগে</option>
-    </select>
-  </div>
+    <div class="cards" id="list"></div>
+  </main>
 
-  <div class="cards" id="list"></div>
-</main>
+  <footer>
+    <div class="disc">
+      <b>⚠️ সরকারি অ্যাপ নয়।</b> E solution.in একটি বেসরকারি তথ্যসেবা। টেন্ডারের মূল তথ্য ও ডকুমেন্টের জন্য সর্বদা সরকারি পোর্টাল দেখুন —
+      <a href="https://wbtenders.gov.in/" target="_blank" rel="noopener">wbtenders.gov.in</a> এবং
+      <a href="https://tenders.wb.gov.in/" target="_blank" rel="noopener">tenders.wb.gov.in</a>।
+    </div>
+    <div>© 2026 E solution.in · পশ্চিমবঙ্গ · <a href="admin.html">অ্যাডমিন</a></div>
+  </footer>
 
-<footer>
-  <div class="disc">
-    <b>⚠️ সরকারি অ্যাপ নয়।</b> E solution একটি বেসরকারি তথ্যসেবা। টেন্ডারের মূল তথ্য ও ডকুমেন্টের জন্য সর্বদা সরকারি পোর্টাল দেখুন —
-    <a href="https://wbtenders.gov.in/" target="_blank" rel="noopener">wbtenders.gov.in</a> এবং
-    <a href="https://tenders.wb.gov.in/" target="_blank" rel="noopener">tenders.wb.gov.in</a>।
-  </div>
-  <div>© 2026 E solution · পশ্চিমবঙ্গ · <a href="admin.html">অ্যাডমিন</a></div>
-</footer>
-
-<nav class="bottomnav" aria-label="নেভিগেশন">
-  <button data-nav="home" class="active" type="button"><i>🏠</i>হোম</button>
-  <button data-nav="list" type="button"><i>📄</i>টেন্ডার</button>
-  <button data-nav="saved" type="button"><i>🔖</i>সেভ</button>
-  <button data-nav="info" type="button"><i>ℹ️</i>তথ্য</button>
-</nav>
+  <nav class="bottomnav" aria-label="নেভিগেশন">
+    <button data-nav="home" class="active" type="button"><i>🏠</i>হোম</button>
+    <button data-nav="list" type="button"><i>📄</i>টেন্ডার</button>
+    <button data-nav="saved" type="button"><i>🔖</i>সেভ</button>
+    <button data-nav="sub" type="button"><i>💳</i>সাবস্ক্রিপশন</button>
+    <button data-nav="info" type="button"><i>ℹ️</i>তথ্য</button>
+  </nav>
+</div>
 
 <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle">
   <div class="sheet" id="sheet"></div>
@@ -111,6 +197,8 @@
 <div class="toast" id="toast"></div>
 
 <script src="data.js"></script>
+<script src="supabase-config.js"></script>
+<script src="cloud.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
