@@ -3,42 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>অ্যাডমিন — E solution</title>
-<meta name="theme-color" content="#0B2E59">
+<title>অ্যাডমিন — E solution.in</title>
+<meta name="theme-color" content="#c2410c">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
-<style>
-  .admin-wrap{max-width:900px;margin:0 auto;padding:16px 16px 70px}
-  .gate{background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:var(--shadow);max-width:420px;margin:30px auto}
-  .gate h1{font-size:20px;margin:0 0 6px}
-  .gate p{font-size:13px;color:var(--muted);margin:0 0 16px}
-  .gate input{width:100%;padding:12px 14px;border:1.5px solid var(--line);border-radius:12px;font:inherit;margin-bottom:10px}
-  .gate input:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 3px rgba(21,88,166,.12)}
-  .gate button{width:100%;border:0;background:var(--navy);color:#fff;font-weight:900;padding:12px;border-radius:12px;font-size:14px}
-  .admin-head{display:flex;align-items:center;gap:10px;margin:4px 0 16px}
-  .admin-head h1{font-size:20px;margin:0;letter-spacing:-.4px}
-  .admin-head a{margin-left:auto}
-  .panel{background:#fff;border:1px solid var(--line);border-radius:18px;padding:16px;box-shadow:var(--shadow);margin-bottom:14px}
-  .panel h2{font-size:15px;margin:0 0 12px}
-  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-  .grid2 .full{grid-column:1/-1}
-  label.f{display:block;font-size:11.5px;font-weight:800;color:var(--muted);margin:0 0 4px}
-  .fld{width:100%;padding:10px 11px;border:1.5px solid var(--line);border-radius:10px;font:inherit;font-size:13.5px;background:#FAFCFF}
-  .fld:focus{outline:0;border-color:var(--blue);background:#fff;box-shadow:0 0 0 3px rgba(21,88,166,.1)}
-  textarea.fld{min-height:64px;resize:vertical}
-  .form-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-  .form-actions .btn{flex:1;justify-content:center;min-width:120px}
-  .alist{display:grid;gap:9px}
-  .aitem{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:flex-start}
-  .aitem .txt{min-width:0;flex:1}
-  .aitem b{display:block;font-size:13px;line-height:1.4}
-  .aitem small{color:var(--muted);font-size:11px}
-  .aitem .acts{display:flex;gap:5px;flex:none}
-  .mini{border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 8px;font-size:11.5px;font-weight:800;color:var(--navy)}
-  .mini.del{color:var(--red);border-color:#F3CBC7}
-  .warn{background:var(--gold-soft);border:1px solid #F3D48A;color:#6B4A00;border-radius:12px;padding:11px 13px;font-size:12.5px;margin-bottom:14px}
-  @media(max-width:620px){.grid2{grid-template-columns:1fr}}
-</style>
 </head>
 <body>
 
@@ -46,89 +17,104 @@
   <div class="topbar-in">
     <div class="brand">
       <div class="logo">ES</div>
-      <div><b>E solution</b><span>অ্যাডমিন প্যানেল</span></div>
+      <div><b>E solution.in</b><span>অ্যাডমিন প্যানেল</span></div>
     </div>
-    <div class="top-actions"><a class="icon-btn" href="index.html" title="অ্যাপ">🏠</a></div>
+    <div class="top-actions">
+      <a class="icon-btn" href="index.html" title="অ্যাপে যান" aria-label="অ্যাপে যান">🏠</a>
+      <button class="logout-btn hidden" id="logoutBtn" type="button">লগআউট</button>
+    </div>
   </div>
 </header>
 
 <div class="admin-wrap">
-  <div id="gate" class="gate">
+  <div id="configNotice" class="notice hidden">⚙️ <b>সেটআপ বাকি:</b> <code>supabase-config.js</code>-এ Supabase URL ও anon key বসান, তারপর <code>supabase/schema.sql</code> চালান।</div>
+
+  <section id="gate" class="gate-card">
     <h1>🔐 অ্যাডমিন লগইন</h1>
-    <p>পাসকোড দিন। (ডিফল্ট: <b>esolution</b> — পরে বদলে নিন)</p>
-    <input id="pass" type="password" placeholder="পাসকোড" autocomplete="current-password">
-    <button id="enter" type="button">প্রবেশ করুন</button>
+    <p>শুধু অ্যাডমিন অ্যাকাউন্ট দিয়ে লগইন করুন। কাস্টমার অ্যাকাউন্ট হলে <a href="index.html">অ্যাপে</a> যান।</p>
+    <form id="loginForm" class="stack-form">
+      <label>ইমেইল<input type="email" name="email" required autocomplete="email" placeholder="admin@example.com"></label>
+      <label>পাসওয়ার্ড<input type="password" name="password" required autocomplete="current-password" placeholder="পাসওয়ার্ড"></label>
+      <button class="btn primary btn-full" type="submit">লগইন করুন</button>
+    </form>
+    <p class="muted-text" style="margin:12px 0 0">প্রথমবার অ্যাডমিন বানানোর নিয়ম README-র “Supabase সেটআপ” অংশে আছে।</p>
+  </section>
+
+  <div id="notAdmin" class="gate-card hidden">
+    <h1>⛔ অ্যাডমিন নয়</h1>
+    <p>এই অ্যাকাউন্টটির অ্যাডমিন অনুমতি নেই। অ্যাডমিন অ্যাকাউন্ট দিয়ে লগইন করুন।</p>
   </div>
 
-  <div id="panel" style="display:none">
+  <section id="panel" class="hidden">
     <div class="admin-head">
-      <h1>টেন্ডার ম্যানেজার</h1>
+      <div>
+        <h1>অ্যাডমিন প্যানেল</h1>
+        <p id="adminWho" class="muted-text"></p>
+      </div>
       <a class="btn" href="index.html">অ্যাপ দেখুন →</a>
     </div>
 
-    <div class="warn">
-      ⚠️ এখানে যোগ করা টেন্ডার <b>এই ডিভাইসে</b> সেভ হয় (ড্রাফট)। সবাই যাতে দেখতে পায় —
-      <b>JSON ডাউনলোড</b> করুন, তারপর ফাইলটি GitHub রিপোতে <code>tenders.json</code> নামে আপলোড করুন।
-    </div>
+    <div class="stats-row" id="adminStats"></div>
 
     <div class="panel">
-      <h2 id="formTitle">➕ নতুন টেন্ডার যোগ করুন</h2>
-      <form id="tform">
-        <input type="hidden" id="f_id">
-        <div class="grid2">
-          <div class="full"><label class="f" for="f_title">টেন্ডারের নাম *</label><input class="fld" id="f_title" required placeholder="যেমন: বেলডাঙ্গা-I ব্লকে সিসি রোড নির্মাণ"></div>
-          <div><label class="f" for="f_ref">রেফারেন্স নং</label><input class="fld" id="f_ref" placeholder="WBZP/MBD/..."></div>
-          <div><label class="f" for="f_org">দপ্তর / সংস্থা</label><input class="fld" id="f_org" placeholder="যেমন: PHE, মুর্শিদাবাদ"></div>
-          <div><label class="f" for="f_type">ধরন</label>
-            <select class="fld" id="f_type">
-              <option value="block">ব্লক</option>
-              <option value="municipality">পৌরসভা</option>
-              <option value="department">দপ্তর</option>
-            </select>
+      <div class="admin-subtabs">
+        <button type="button" class="admin-subtab active" data-tab="payments">💳 পেমেন্ট যাচাই <span class="cnt" id="cntPending"></span></button>
+        <button type="button" class="admin-subtab" data-tab="customers">👥 কাস্টমার ও সাবস্ক্রিপশন</button>
+        <button type="button" class="admin-subtab" data-tab="settings">⚙️ প্ল্যান ও UPI সেটিংস</button>
+        <button type="button" class="admin-subtab" data-tab="tenders">📄 টেন্ডার তালিকা</button>
+      </div>
+
+      <div id="tabPayments" class="admin-panel">
+        <div id="paymentsTable" class="table-wrap"></div>
+      </div>
+
+      <div id="tabCustomers" class="admin-panel hidden">
+        <div id="customersTable" class="table-wrap"></div>
+      </div>
+
+      <div id="tabSettings" class="admin-panel hidden">
+        <div class="admin-split">
+          <form id="settingsForm" class="card-inset stack-form">
+            <h3>সাইট ও UPI সেটিংস</h3>
+            <div class="grid-2">
+              <label>অ্যাপের নাম<input type="text" name="app_name"></label>
+              <label>সাবটাইটেল<input type="text" name="app_subtitle"></label>
+            </div>
+            <div class="grid-2">
+              <label>সাপোর্ট ফোন<input type="text" name="support_phone"></label>
+              <label>সাপোর্ট ইমেইল<input type="email" name="support_email"></label>
+            </div>
+            <div class="grid-2">
+              <label>Admin UPI ID *<input type="text" name="admin_upi_id" required></label>
+              <label>UPI নাম<input type="text" name="admin_upi_name"></label>
+            </div>
+            <label>পেমেন্ট নির্দেশনা<textarea name="payment_instructions" rows="3"></textarea></label>
+            <button type="submit" class="btn primary">সেটিংস সেভ করুন</button>
+          </form>
+
+          <div class="card-inset">
+            <h3 style="margin:0 0 10px;font-size:15px">সাবস্ক্রিপশন প্ল্যান এডিট</h3>
+            <div id="plansEditor" class="stack-form"></div>
           </div>
-          <div><label class="f" for="f_loc">এলাকা / দপ্তর</label><select class="fld" id="f_loc"></select></div>
-          <div><label class="f" for="f_cat">ক্যাটাগরি</label><input class="fld" id="f_cat" placeholder="রাস্তা / জল / বিদ্যুৎ…"></div>
-          <div><label class="f" for="f_val">টেন্ডার মূল্য (₹)</label><input class="fld" id="f_val" type="number" min="0" step="1" placeholder="2500000"></div>
-          <div><label class="f" for="f_pub">প্রকাশের তারিখ</label><input class="fld" id="f_pub" type="date"></div>
-          <div><label class="f" for="f_close">জমার শেষ তারিখ ও সময় *</label><input class="fld" id="f_close" type="datetime-local" required></div>
-          <div><label class="f" for="f_open">খোলার তারিখ ও সময়</label><input class="fld" id="f_open" type="datetime-local"></div>
-          <div class="full"><label class="f" for="f_src">সরকারি লিংক</label><input class="fld" id="f_src" type="url" placeholder="https://wbtenders.gov.in/..."></div>
-          <div class="full"><label class="f" for="f_pdf">PDF লিংক (থাকলে)</label><input class="fld" id="f_pdf" type="url" placeholder="https://...pdf"></div>
-          <div class="full"><label class="f" for="f_sum">সংক্ষিপ্ত বিবরণ</label><textarea class="fld" id="f_sum" placeholder="কাজের সংক্ষিপ্ত বিবরণ…"></textarea></div>
         </div>
-        <div class="form-actions">
-          <button class="btn primary" type="submit" id="saveBtn">সেভ করুন</button>
-          <button class="btn" type="button" id="cancelBtn">বাতিল</button>
-        </div>
-      </form>
-    </div>
+      </div>
 
-    <div class="panel" id="autoPanel" style="display:none">
-      <h2>🤖 সরকারি পোর্টাল থেকে পাওয়া (<span id="autoTotal">0</span>)</h2>
-      <p style="font-size:12px;color:var(--muted);margin:0 0 10px">
-        এগুলো সরকারি পোর্টাল থেকে স্বয়ংক্রিয়ভাবে আসছে — অ্যাপে এগুলো এমনিতেই দেখা যায়।
-        “যোগ করুন” চাপলে তথ্য নিচের ফর্মে বসে যাবে; ধরন, এলাকা ও মূল্য লিখে সেভ করলে পুরো তথ্যসহ দেখাবে।
-      </p>
-      <div class="alist" id="autolist"></div>
-    </div>
-
-    <div class="panel">
-      <h2>📋 টেন্ডার তালিকা (<span id="total">0</span>)</h2>
-      <div class="alist" id="alist"></div>
-    </div>
-
-    <div class="panel">
-      <h2>💾 ডেটা</h2>
-      <div class="form-actions">
-        <button class="btn" type="button" id="exportBtn">⬇️ JSON ডাউনলোড</button>
-        <label class="btn" style="justify-content:center">⬆️ JSON আপলোড<input id="importFile" type="file" accept="application/json" hidden></label>
-        <button class="btn" type="button" id="resetBtn" style="color:#B3261E">♻️ ডেমোতে রিসেট</button>
-        <button class="btn" type="button" id="logoutBtn">🔒 লগআউট</button>
+      <div id="tabTenders" class="admin-panel hidden">
+        <div class="notice">ℹ️ টেন্ডার স্বয়ংক্রিয়ভাবে সরকারি পোর্টাল থেকে সংগ্রহ হয়ে Supabase-এ জমা হয় (GitHub Actions / লোকাল টাস্ক)। অ্যাপে টেন্ডার শুধু সক্রিয় সাবস্ক্রাইবার ও অ্যাডমিন দেখতে পান।</div>
+        <div id="tendersTable" class="table-wrap"></div>
       </div>
     </div>
-  </div>
+  </section>
 </div>
-<script src="data.js"></script>
+
+<div class="modal" id="adminModal" role="dialog" aria-modal="true" aria-labelledby="adminModalTitle">
+  <div class="sheet" id="adminSheet"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="supabase-config.js"></script>
+<script src="cloud.js"></script>
 <script src="admin.js"></script>
 </body>
 </html>
