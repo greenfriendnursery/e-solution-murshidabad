@@ -1,11 +1,13 @@
-/* E solution service worker */
-var CACHE = "esolution-v5";
+/* E solution.in service worker */
+var CACHE = "esolution-v8";
 var SHELL = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
   "./data.js",
+  "./supabase-config.js",
+  "./cloud.js",
   "./manifest.json",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
