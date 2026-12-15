@@ -1,0 +1,412 @@
+/* E solution.in — tiny Supabase client (Auth + REST + Storage), no external library.
+   Everything is protected by Row Level Security on the Supabase side. */
+(function (global) {
+  "use strict";
+
+  var SESSION_KEY = "es_cloud_session_v1";
+  var BUCKET = "payment-screenshots";
+  var cfg = { url: "", anonKey: "" };
+
+  function configure(c) {
+    c = c || {};
+    cfg.url = String(c.url || "").replace(/\/+$/, "");
+    cfg.anonKey = String(c.anonKey || "");
+  }
+  function configured() { return !!(cfg.url && cfg.anonKey); }
+  function apiUrl(path) { return cfg.url + path; }
+
+  function CloudError(message, data) {
+    var e = new Error(message || "cloud_error");
+    e.name = "CloudError";
+    e.data = data || null;
+    return e;
+  }
+
+  function rawMessage(data) {
+    if (!data) return "";
+    if (typeof data === "string") return data;
+    return String(data.message || data.msg || data.error_description || data.error || "");
+  }
+
+  function readJson(res) {
+    return res.text().then(function (txt) {
+      if (!txt) return {};
+      try { return JSON.parse(txt); } catch (e) { return { message: txt }; }
+    });
+  }
+
+  function baseHeaders(token) {
+    return {
+      apikey: cfg.anonKey,
+      Authorization: "Bearer " + (token || cfg.anonKey)
+    };
+  }
+
+  /* ---------- session ---------- */
+  function loadSession() {
+    try {
+      var raw = localStorage.getItem(SESSION_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+  function saveSession(data) {
+    if (!data || !data.access_token) return null;
+    var old = loadSession() || {};
+    var session = {
+      access_token: data.access_token,
+      refresh_token: data.refresh_token || old.refresh_token || "",
+      expires_at: Date.now() + ((Number(data.expires_in) || 3600) * 1000),
+      user: data.user || old.user || null
+    };
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch (e) {}
+    return session;
+  }
+  function clearSession() {
+    try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+  }
+  function hasSession() { return !!loadSession(); }
+
+  function refreshSession() {
+    var s = loadSession();
+    if (!s || !s.refresh_token) return Promise.reject(CloudError("AUTH_REQUIRED"));
+    return fetch(apiUrl("/auth/v1/token?grant_type=refresh_token"), {
+      method: "POST",
+      headers: Object.assign({ "Content-Type": "application/json" }, baseHeaders()),
+      body: JSON.stringify({ refresh_token: s.refresh_token })
+    }).then(function (res) {
+      return readJson(res).then(function (data) {
+        if (!res.ok || !data.access_token) {
+          clearSession();
+          throw CloudError(rawMessage(data) || "AUTH_REQUIRED", data);
+        }
+        return saveSession(data);
+      });
+    });
+  }
+
+  function getValidSession() {
+    var s = loadSession();
+    if (!s || !s.access_token) return Promise.resolve(null);
+    if (!s.expires_at || s.expires_at < Date.now() + 60000) {
+      return refreshSession().catch(function () { return null; });
+    }
+    return Promise.resolve(s);
+  }
+
+  /* ---------- authenticated fetch (auto refresh once on 401) ---------- */
+  function authedFetch(path, options) {
+    options = options || {};
+    return getValidSession().then(function (s) {
+      if (!s) throw CloudError("AUTH_REQUIRED");
+      function doFetch(token) {
+        var headers = Object.assign({}, baseHeaders(token), options.headers || {});
+        return fetch(apiUrl(path), {
+          method: options.method || "GET",
+          headers: headers,
+          body: options.body
+        });
+      }
+      return doFetch(s.access_token).then(function (res) {
+        if (res.status !== 401) return res;
+        return refreshSession().then(function (fresh) {
+          return doFetch(fresh.access_token);
+        }).catch(function () {
+          clearSession();
+          throw CloudError("AUTH_REQUIRED");
+        });
+      });
+    }).then(function (res) {
+      if (res.ok) return res;
+      return readJson(res).then(function (data) {
+        throw CloudError(rawMessage(data) || "cloud_error", data);
+      });
+    });
+  }
+
+  function get(pathAndQuery) {
+    return authedFetch("/rest/v1/" + pathAndQuery, {
+      headers: { Accept: "application/json" }
+    }).then(readJson);
+  }
+
+  function postJson(path, body) {
+    return authedFetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(body || {})
+    }).then(readJson);
+  }
+
+  function rpc(name, args) {
+    return postJson("/rest/v1/rpc/" + name, args || {});
+  }
+
+  /* ---------- auth ---------- */
+  function signUp(payload) {
+    var data = {
+      name: payload.name,
+      company_name: payload.company_name || "",
+      phone: payload.phone || "",
+      plan_id: payload.plan_id ? Number(payload.plan_id) : null
+    };
+    return fetch(apiUrl("/auth/v1/signup"), {
+      method: "POST",
+      headers: Object.assign({ "Content-Type": "application/json" }, baseHeaders()),
+      body: JSON.stringify({
+        email: payload.email,
+        password: payload.password,
+        data: data
+      })
+    }).then(function (res) {
+      return readJson(res).then(function (body) {
+        if (!res.ok) throw CloudError(rawMessage(body) || "cloud_error", body);
+        if (body && body.access_token) {
+          saveSession(body);
+          return { needsConfirmation: false, user: body.user };
+        }
+        return { needsConfirmation: true, user: body.user || body };
+      });
+    });
+  }
+
+  function signIn(email, password) {
+    return fetch(apiUrl("/auth/v1/token?grant_type=password"), {
+      method: "POST",
+      headers: Object.assign({ "Content-Type": "application/json" }, baseHeaders()),
+      body: JSON.stringify({ email: email, password: password })
+    }).then(function (res) {
+      return readJson(res).then(function (data) {
+        if (!res.ok || !data.access_token) throw CloudError(rawMessage(data) || "cloud_error", data);
+        var s = saveSession(data);
+        return { user: s.user };
+      });
+    });
+  }
+
+  function signOut() {
+    var s = loadSession();
+    var done = function () { clearSession(); };
+    if (!s || !s.access_token) { done(); return Promise.resolve(); }
+    return fetch(apiUrl("/auth/v1/logout"), {
+      method: "POST",
+      headers: baseHeaders(s.access_token)
+    }).catch(function () {}).then(done);
+  }
+
+  /* ---------- profile / session info ---------- */
+  function effectiveStatus(profile) {
+    if (!profile) return "pending";
+    if (profile.role === "admin") return "active";
+    if (profile.subscription_status === "active") {
+      if (!profile.subscription_end) return "expired";
+      var end = Date.parse(profile.subscription_end);
+      if (!isNaN(end) && end <= Date.now()) return "expired";
+    }
+    return profile.subscription_status || "pending";
+  }
+
+  function getMe() {
+    return authedFetch("/auth/v1/user", { headers: { Accept: "application/json" } })
+      .then(readJson)
+      .then(function (user) {
+        return Promise.all([
+          get("profiles?id=eq." + encodeURIComponent(user.id) + "&select=*"),
+          get("payment_requests?user_id=eq." + encodeURIComponent(user.id) + "&select=*&order=created_at.desc&limit=50")
+        ]).then(function (res) {
+          var profile = (Array.isArray(res[0]) && res[0][0]) || null;
+          if (!profile) throw CloudError("PROFILE_MISSING");
+          profile.subscription_status = effectiveStatus(profile);
+          return { user: user, profile: profile, paymentRequests: res[1] || [] };
+        });
+      });
+  }
+
+  function publicGet(pathAndQuery) {
+    return fetch(apiUrl("/rest/v1/" + pathAndQuery), {
+      headers: Object.assign({ Accept: "application/json" }, baseHeaders())
+    }).then(function (res) {
+      return readJson(res).then(function (data) {
+        if (res.ok) return data;
+        throw CloudError(rawMessage(data) || "cloud_error", data);
+      });
+    });
+  }
+
+  function getBootstrap() {
+    return Promise.all([
+      publicGet("plans?select=*&order=sort_order.asc,id.asc"),
+      publicGet("settings?select=key,value")
+    ]).then(function (res) {
+      var allPlans = res[0] || [];
+      var settings = {};
+      (res[1] || []).forEach(function (row) { settings[row.key] = row.value; });
+      return {
+        plans: allPlans.filter(function (p) { return p.is_active !== false; }),
+        allPlans: allPlans,
+        settings: settings
+      };
+    });
+  }
+
+  function listTenders() {
+    return get("tenders?select=*&order=closing_date.asc,ref_no.asc,title.asc&limit=500");
+  }
+
+  /* ---------- payment requests ---------- */
+  function uploadPaymentScreenshot(file) {
+    if (!file) return Promise.resolve(null);
+    return getValidSession().then(function (s) {
+      if (!s) throw CloudError("AUTH_REQUIRED");
+      var uid = (s.user && s.user.id) || "";
+      if (!uid) throw CloudError("AUTH_REQUIRED");
+      var name = String(file.name || "shot.jpg");
+      var ext = (name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (!ext) ext = "jpg";
+      var path = uid + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + "." + ext;
+      var encoded = path.split("/").map(encodeURIComponent).join("/");
+      var headers = Object.assign({
+        "Content-Type": file.type || "application/octet-stream",
+        "x-upsert": "false"
+      }, baseHeaders(s.access_token));
+      return fetch(apiUrl("/storage/v1/object/" + BUCKET + "/" + encoded), {
+        method: "POST",
+        headers: headers,
+        body: file
+      }).then(function (res) {
+        return readJson(res).then(function (data) {
+          if (!res.ok) throw CloudError(rawMessage(data) || "cloud_error", data);
+          return path;
+        });
+      });
+    });
+  }
+
+  function getPaymentScreenshotUrl(path) {
+    if (!path) return Promise.resolve("");
+    var encoded = String(path).split("/").map(encodeURIComponent).join("/");
+    return postJson("/storage/v1/object/sign/" + BUCKET + "/" + encoded, { expiresIn: 3600 })
+      .then(function (data) {
+        var u = data.signedURL || data.signedUrl || "";
+        if (!u) return "";
+        if (/^https?:\/\//i.test(u)) return u;
+        if (u.indexOf("/storage/v1/") === 0) return cfg.url + u;
+        if (u.indexOf("/object/") === 0) return cfg.url + "/storage/v1" + u;
+        return cfg.url + "/storage/v1/" + u.replace(/^\/+/, "");
+      });
+  }
+
+  function submitPaymentRequest(payload) {
+    return rpc("submit_payment_request", {
+      p_plan_id: Number(payload.plan_id),
+      p_utr: String(payload.utr_number || "").trim(),
+      p_method: String(payload.payment_method || "").trim(),
+      p_notes: String(payload.notes || "").trim(),
+      p_screenshot_path: payload.screenshot_path || null
+    });
+  }
+
+  /* ---------- admin ---------- */
+  function adminListPayments() {
+    return get("payment_requests?select=*&order=created_at.desc&limit=300");
+  }
+  function adminListCustomers() {
+    return get("profiles?select=*&order=created_at.desc&limit=500");
+  }
+  function adminListPlans() {
+    return get("plans?select=*&order=sort_order.asc,id.asc");
+  }
+  function adminReviewPayment(requestId, decision, note) {
+    return rpc("admin_review_payment", {
+      p_request_id: Number(requestId),
+      p_decision: decision,
+      p_note: note || null
+    });
+  }
+  function adminSetSubscription(userId, action, planId, days, note) {
+    return rpc("admin_set_subscription", {
+      p_user_id: userId,
+      p_action: action,
+      p_plan_id: planId ? Number(planId) : null,
+      p_days: days ? Number(days) : null,
+      p_note: note || null
+    });
+  }
+  function adminUpdatePlan(plan) {
+    return rpc("admin_update_plan", {
+      p_id: Number(plan.id),
+      p_name_bn: plan.name_bn,
+      p_price_inr: Number(plan.price_inr),
+      p_duration_days: Number(plan.duration_days),
+      p_badge: plan.badge || "",
+      p_description: plan.description || "",
+      p_features: plan.features || [],
+      p_is_active: !!plan.is_active
+    });
+  }
+  function adminUpdateSettings(settings) {
+    return rpc("admin_update_settings", { p_settings: settings });
+  }
+
+  /* ---------- friendly errors ---------- */
+  function errorMessage(err) {
+    var msg = "";
+    if (!err) return "কিছু ভুল হয়েছে, আবার চেষ্টা করুন।";
+    if (typeof err === "string") msg = err;
+    else msg = String(err.message || err.msg || err.error_description || err.error || "");
+    var map = {
+      AUTH_REQUIRED: "আগে লগইন করুন।",
+      NO_REFRESH: "আবার লগইন করুন।",
+      PROFILE_MISSING: "প্রোফাইল পাওয়া যায়নি — আবার লগইন করুন।",
+      PLAN_NOT_FOUND: "প্ল্যানটি পাওয়া যায়নি।",
+      UTR_REQUIRED: "UTR / Transaction ID দিন।",
+      UTR_PENDING: "এই UTR আগেই জমা হয়েছে — অনুমোদনের অপেক্ষায় আছে।",
+      ADMIN_ONLY: "শুধু অ্যাডমিন এই কাজ করতে পারবেন।",
+      REQUEST_NOT_FOUND: "পেমেন্ট অনুরোধ পাওয়া যায়নি।",
+      ALREADY_REVIEWED: "এই অনুরোধ আগেই দেখা হয়ে গেছে।",
+      BAD_DECISION: "ভুল সিদ্ধান্ত।",
+      CUSTOMER_NOT_FOUND: "কাস্টমার পাওয়া যায়নি।",
+      PLAN_REQUIRED: "আগে একটি প্ল্যান বাছুন।",
+      "Invalid login credentials": "ইমেইল বা পাসওয়ার্ড ভুল।",
+      "User already registered": "এই ইমেইল আগে থেকেই নিবন্ধিত। লগইন করুন।",
+      "Email not confirmed": "ইমেইল যাচাই করুন, তারপর লগইন করুন।",
+      "Email not confirmed.": "ইমেইল যাচাই করুন, তারপর লগইন করুন।",
+      "Password should be at least 6 characters.": "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।",
+      "Unable to validate email address: invalid format": "ইমেইল ঠিকানা ঠিক নেই।",
+      "over_email_send_rate_limit": "অনেকবার চেষ্টা হয়েছে — কিছুক্ষণ পরে আবার চেষ্টা করুন।",
+      "Failed to fetch": "সার্ভারে পৌঁছানো যাচ্ছে না — ইন্টারনেট দেখুন।",
+      "Load failed": "সার্ভারে পৌঁছানো যাচ্ছে না — ইন্টারনেট দেখুন।"
+    };
+    if (map[msg]) return map[msg];
+    if (!msg || msg === "cloud_error") return "কিছু ভুল হয়েছে, আবার চেষ্টা করুন।";
+    // RPC errors can arrive as "UTR_PENDING" inside a longer message
+    var keys = Object.keys(map);
+    for (var i = 0; i < keys.length; i++) {
+      if (keys[i].length > 3 && msg.indexOf(keys[i]) !== -1) return map[keys[i]];
+    }
+    return msg || "কিছু ভুল হয়েছে, আবার চেষ্টা করুন।";
+  }
+
+  global.Cloud = {
+    configure: configure,
+    configured: configured,
+    hasSession: hasSession,
+    signUp: signUp,
+    signIn: signIn,
+    signOut: signOut,
+    getMe: getMe,
+    getBootstrap: getBootstrap,
+    listTenders: listTenders,
+    uploadPaymentScreenshot: uploadPaymentScreenshot,
+    getPaymentScreenshotUrl: getPaymentScreenshotUrl,
+    submitPaymentRequest: submitPaymentRequest,
+    adminListPayments: adminListPayments,
+    adminListCustomers: adminListCustomers,
+    adminListPlans: adminListPlans,
+    adminReviewPayment: adminReviewPayment,
+    adminSetSubscription: adminSetSubscription,
+    adminUpdatePlan: adminUpdatePlan,
+    adminUpdateSettings: adminUpdateSettings,
+    effectiveStatus: effectiveStatus,
+    errorMessage: errorMessage
+  };
+})(window);
