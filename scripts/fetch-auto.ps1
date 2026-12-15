@@ -6,11 +6,17 @@
 # Also applies corrigendums (date extensions) to tenders we already have.
 # NOTE: keep this file ASCII-only (Windows PowerShell 5.1 reads it as ANSI).
 
+param(
+  [string]$StorePath = "",
+  [string]$NewPath = ""
+)
+
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
-$autoPath = Join-Path $root "auto-tenders.json"
+$autoPath = $StorePath
+if ([string]::IsNullOrWhiteSpace($autoPath)) { $autoPath = Join-Path $root "auto-tenders.json" }
 
 $UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36"
 
@@ -223,6 +229,7 @@ foreach ($item in $existing) {
 
 $added = 0
 $dups = 0
+$newItems = @()
 $extended = 0
 $districtHits = @{}
 
@@ -272,6 +279,7 @@ foreach ($src in $sources) {
       sourceUrl   = $src.base + "/"
       pdfUrl      = ""
       summary     = "Collected automatically from the official WB eProcurement portal. Open the portal for full details."
+      addedAt     = (Get-Date).ToString("yyyy-MM-dd")
       auto        = $true
       demo        = $false
     }
@@ -284,6 +292,7 @@ foreach ($src in $sources) {
       $byRef[$normRef] += $item
     }
     $added++
+    $newItems += $item
     if ($districtHits.ContainsKey($district)) { $districtHits[$district]++ } else { $districtHits[$district] = 1 }
   }
 
@@ -336,7 +345,18 @@ $outJson = ConvertTo-Json -InputObject $all -Depth 6 -Compress
 if ($all.Count -eq 0 -or [string]::IsNullOrWhiteSpace($outJson)) { $outJson = "[]" }
 
 $utf8 = New-Object System.Text.UTF8Encoding($false)
+$autoDir = Split-Path -Parent $autoPath
+if ($autoDir -and -not (Test-Path -LiteralPath $autoDir)) { New-Item -ItemType Directory -Force -Path $autoDir | Out-Null }
 [System.IO.File]::WriteAllText($autoPath, $outJson, $utf8)
+
+# tenders found for the first time in this run (for alerts / digest)
+$newPath = $NewPath
+if ([string]::IsNullOrWhiteSpace($newPath)) { $newPath = Join-Path $root "scripts\new-tenders.json" }
+$newDir = Split-Path -Parent $newPath
+if ($newDir -and -not (Test-Path -LiteralPath $newDir)) { New-Item -ItemType Directory -Force -Path $newDir | Out-Null }
+$newJson = ConvertTo-Json -InputObject @($newItems) -Depth 6 -Compress
+if ($newItems.Count -eq 0 -or [string]::IsNullOrWhiteSpace($newJson)) { $newJson = "[]" }
+[System.IO.File]::WriteAllText($newPath, $newJson, $utf8)
 
 $districtSummary = ($districtHits.GetEnumerator() | Sort-Object Name | ForEach-Object { $_.Key + ":" + $_.Value }) -join " "
 Write-Output ("added=" + $added + " dup=" + $dups + " extended=" + $extended + " total=" + $all.Count)
