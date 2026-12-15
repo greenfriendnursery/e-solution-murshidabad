@@ -1,0 +1,4 @@
+scripts/supabase.local.json
+*.local.json
+auto-log.txt
+notify-text.json
