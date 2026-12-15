@@ -19,21 +19,62 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Collect tenders of all 21 districts from the official portal
+      - name: Check Supabase configuration
+        id: cloud
         shell: pwsh
-        run: ./scripts/fetch-auto.ps1
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if ($env:SUPABASE_URL -and $env:SUPABASE_SERVICE_ROLE_KEY) {
+            Write-Output "mode=cloud" >> $env:GITHUB_OUTPUT
+            Write-Output "Supabase mode: tenders go to Supabase (private)."
+          } else {
+            Write-Output "mode=legacy" >> $env:GITHUB_OUTPUT
+            Write-Output "Legacy mode: Supabase secrets not set."
+          }
 
-      - name: Commit auto-tenders.json if it changed
+      - name: Collect tenders (Supabase mode)
+        if: steps.cloud.outputs.mode == 'cloud'
         shell: pwsh
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $store = Join-Path $env:RUNNER_TEMP "auto-tenders-cloud.json"
+          $new = Join-Path $env:RUNNER_TEMP "new-tenders.json"
+          & ./scripts/sync-supabase.ps1 -Pull -StorePath $store
+          if ($LASTEXITCODE -ne 0) { throw "Supabase pull failed" }
+          & ./scripts/fetch-auto.ps1 -StorePath $store -NewPath $new
+          if (-not (Test-Path -LiteralPath $store)) { throw "fetch-auto did not write store" }
+          & ./scripts/sync-supabase.ps1 -Push -StorePath $store
+          if ($LASTEXITCODE -ne 0) { throw "Supabase push failed" }
+          $utf8 = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "auto-tenders.json"), "[]", $utf8)
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "tenders.json"), "[]", $utf8)
+
+      - name: Collect tenders (legacy mode)
+        if: steps.cloud.outputs.mode != 'cloud'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          & ./scripts/fetch-auto.ps1
+
+      - name: Commit public tender files if changed
+        shell: pwsh
+        env:
+          MODE: ${{ steps.cloud.outputs.mode }}
         run: |
           git config user.name "E solution bot"
           git config user.email "actions@users.noreply.github.com"
-          git add auto-tenders.json
+          if ($env:MODE -eq "cloud") { $files = @("auto-tenders.json", "tenders.json") } else { $files = @("auto-tenders.json") }
+          git add -- $files
           git diff --cached --quiet
           if ($LASTEXITCODE -eq 0) {
             Write-Output "No change - nothing to commit."
             exit 0
           }
-          git commit -m "auto: refresh tenders $(Get-Date -Format 'yyyy-MM-dd HH:mm') UTC"
+          git commit -m "auto: refresh public tender files $(Get-Date -Format 'yyyy-MM-dd HH:mm') UTC"
           git pull --rebase --autostash origin main
           git push
