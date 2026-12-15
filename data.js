@@ -1,4 +1,4 @@
-/* E solution — tender app data
+/* E solution.in — tender app data
    Demo tenders are clearly marked. Real tenders can be added from admin.html */
 
 /* 21 districts of West Bengal — used by the automatic portal collector */
