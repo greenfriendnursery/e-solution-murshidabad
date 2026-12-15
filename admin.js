@@ -1,264 +1,603 @@
-/* E solution — admin panel */
+/* E solution.in — admin panel (Supabase auth + RPCs) */
 (function () {
   "use strict";
-  var $ = function (s, r) { return (r || document).querySelector(s); };
-  var STORE = "es_tenders_v1";
-  var PASS_KEY = "es_admin_pass";
-  var DEFAULT_PASS = "esolution";
 
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  var DISTRICT_BN = {
+    "murshidabad": "মুর্শিদাবাদ", "malda": "মালদহ", "nadia": "নদিয়া", "birbhum": "বীরভূম",
+    "hooghly": "হুগলি", "howrah": "হাওড়া", "jalpaiguri": "জলপাইগুড়ি", "jhargram": "ঝাড়গ্রাম",
+    "north-24-parganas": "উত্তর ২৪ পরগনা", "paschim-bardhaman": "পশ্চিম বর্ধমান",
+    "paschim-medinipur": "পশ্চিম মেদিনীপুর", "purba-bardhaman": "পূর্ব বর্ধমান",
+    "purba-medinipur": "পূর্ব মেদিনীপুর", "purulia": "পুরুলিয়া", "south-24-parganas": "দক্ষিণ ২৪ পরগনা",
+    "uttar-dinajpur": "উত্তর দিনাজপুর", "alipurduar": "আলিপুরদুয়ার", "bankura": "বাঁকুড়া",
+    "cooch-behar": "কোচবিহার", "dakshin-dinajpur": "দক্ষিণ দিনাজপুর", "darjeeling": "দার্জিলিং"
+  };
+  var TYPE_BN = { block: "ব্লক", municipality: "পৌরসভা", department: "দপ্তর" };
+
+  var state = {
+    me: null,
+    payments: [],
+    customers: [],
+    plans: [],
+    settings: {},
+    tenders: [],
+    tab: "payments",
+    review: null
+  };
+
+  /* ---------- helpers ---------- */
   function esc(v) {
     return String(v == null ? "" : v)
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
-  function readJSON(k, f) { try { var r = localStorage.getItem(k); return r ? JSON.parse(r) : f; } catch (e) { return f; } }
-  function writeJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
-
-  var tenders = null;
-  function load() {
-    var stored = readJSON(STORE, null);
-    tenders = Array.isArray(stored) ? stored : (window.DEMO_TENDERS || []).slice();
+  function money(n) {
+    if (n == null || n === "" || isNaN(Number(n))) return "—";
+    return "₹" + new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(Number(n));
   }
-  function save() { writeJSON(STORE, tenders); }
-
-  /* ---------- gate ---------- */
-  function pass() { return localStorage.getItem(PASS_KEY) || DEFAULT_PASS; }
-  function unlock() {
-    $("#gate").style.display = "none";
-    $("#panel").style.display = "block";
-    load();
-    renderList();
-    loadAuto();
-  }
-  if (sessionStorage.getItem("es_admin_ok") === "1") unlock();
-  $("#enter").addEventListener("click", function () {
-    if ($("#pass").value === pass()) {
-      sessionStorage.setItem("es_admin_ok", "1");
-      unlock();
-    } else {
-      alert("পাসকোড ভুল।");
-      $("#pass").value = "";
-      $("#pass").focus();
-    }
-  });
-  $("#pass").addEventListener("keydown", function (e) { if (e.key === "Enter") $("#enter").click(); });
-
-  /* ---------- location select ---------- */
-  function fillLocations(type, selected) {
-    var groups = type === "block" ? "blocks" : type === "municipality" ? "municipalities" : "departments";
-    var list = (window.AUTHORITIES && window.AUTHORITIES[groups]) || [];
-    var html = "";
-    list.forEach(function (it) {
-      html += '<option value="' + esc(it[0]) + '">' + esc(it[1]) + "</option>";
-    });
-    $("#f_loc").innerHTML = html;
-    if (selected) $("#f_loc").value = selected;
-  }
-  $("#f_type").addEventListener("change", function () { fillLocations(this.value); });
-
-  /* ---------- form ---------- */
-  function resetForm() {
-    $("#tform").reset();
-    $("#f_id").value = "";
-    $("#f_type").value = "block";
-    fillLocations("block");
-    $("#formTitle").textContent = "➕ নতুন টেন্ডার যোগ করুন";
-    $("#saveBtn").textContent = "সেভ করুন";
-  }
-
-  function toLocalInput(iso) {
-    if (!iso) return "";
+  function fmtDate(iso) {
+    if (!iso) return "—";
+    var isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(String(iso));
     var d = new Date(iso);
-    if (isNaN(d.getTime())) return "";
-    var p = function (n) { return String(n).padStart(2, "0"); };
-    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes());
+    if (isNaN(d.getTime())) return String(iso);
+    try {
+      return d.toLocaleString("en-IN", isDateOnly
+        ? { day: "2-digit", month: "short", year: "numeric" }
+        : { day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+    } catch (e) { return d.toISOString().slice(0, 16).replace("T", " "); }
   }
-
-  function edit(id) {
-    var t = null;
-    for (var i = 0; i < tenders.length; i++) if (tenders[i].id === id) { t = tenders[i]; break; }
-    if (!t) return;
-    $("#f_id").value = t.id;
-    $("#f_title").value = t.title || "";
-    $("#f_ref").value = t.refNo || "";
-    $("#f_org").value = t.org || "";
-    $("#f_type").value = t.type || "block";
-    fillLocations(t.type || "block", t.location);
-    $("#f_cat").value = t.category || "";
-    $("#f_val").value = t.value || "";
-    $("#f_pub").value = t.publishDate || "";
-    $("#f_close").value = toLocalInput(t.closingDate);
-    $("#f_open").value = toLocalInput(t.openingDate);
-    $("#f_src").value = t.sourceUrl || "";
-    $("#f_pdf").value = t.pdfUrl || "";
-    $("#f_sum").value = t.summary || "";
-    $("#formTitle").textContent = "✏️ টেন্ডার সম্পাদনা";
-    $("#saveBtn").textContent = "আপডেট করুন";
-    window.scrollTo({ top: 0, behavior: "smooth" });
+  function durationLabel(days) {
+    days = Number(days) || 0;
+    if (days > 0 && days % 365 === 0) return (days / 365) + " বছর";
+    if (days > 0 && days % 30 === 0) return (days / 30) + " মাস";
+    return days + " দিন";
   }
-
-  $("#tform").addEventListener("submit", function (e) {
-    e.preventDefault();
-    var id = $("#f_id").value;
-    var obj = {
-      id: id || ("t-" + Date.now()),
-      title: $("#f_title").value.trim(),
-      refNo: $("#f_ref").value.trim(),
-      org: $("#f_org").value.trim(),
-      type: $("#f_type").value,
-      location: $("#f_loc").value,
-      category: $("#f_cat").value.trim(),
-      value: $("#f_val").value === "" ? null : Number($("#f_val").value),
-      publishDate: $("#f_pub").value,
-      closingDate: $("#f_close").value,
-      openingDate: $("#f_open").value,
-      sourceUrl: $("#f_src").value.trim() || "https://wbtenders.gov.in/",
-      pdfUrl: $("#f_pdf").value.trim(),
-      summary: $("#f_sum").value.trim(),
-      demo: false
-    };
-    if (!obj.title) { alert("টেন্ডারের নাম দিন।"); return; }
-    if (!obj.closingDate) { alert("জমার শেষ তারিখ দিন।"); return; }
-    if (id) {
-      for (var i = 0; i < tenders.length; i++) if (tenders[i].id === id) { tenders[i] = obj; break; }
+  function payStatusBn(s) {
+    return ({ pending: "অপেক্ষমাণ", approved: "অনুমোদিত", rejected: "বাতিল" })[s] || s || "—";
+  }
+  function subStatusBn(s) {
+    return ({ pending: "পেন্ডিং", active: "সক্রিয়", expired: "মেয়াদ শেষ", suspended: "স্থগিত" })[s] || s || "—";
+  }
+  var toastTimer = null;
+  function toast(msg, type) {
+    var el = $("#toast");
+    el.textContent = msg;
+    el.className = "toast show" + (type ? " " + type : "");
+    el.classList.toggle("long", String(msg || "").length > 60);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.className = "toast"; }, String(msg || "").length > 60 ? 6000 : 3200);
+  }
+  function setBusy(btn, busy, text) {
+    if (!btn) return;
+    if (busy) {
+      btn.dataset.label = btn.textContent;
+      btn.disabled = true;
+      if (text) btn.textContent = text;
     } else {
-      tenders.unshift(obj);
+      btn.disabled = false;
+      if (btn.dataset.label) btn.textContent = btn.dataset.label;
     }
-    save();
-    renderList();
-    resetForm();
-    alert("✅ সেভ হয়েছে।");
-  });
+  }
+  function rawError(err) { return String((err && err.message) || err || ""); }
+  function isAuthError(err) {
+    var m = rawError(err);
+    return m === "AUTH_REQUIRED" || m === "NO_REFRESH" || m === "PROFILE_MISSING" ||
+      /JWT expired|Invalid Refresh Token|refresh_token|User from sub claim|not authenticated|ADMIN_ONLY/i.test(m);
+  }
+  function handleErr(err) {
+    if (!isAuthError(err)) return false;
+    try { Cloud.signOut(); } catch (e) {}
+    state.me = null;
+    closeModal();
+    showGate();
+    toast("সেশন শেষ বা অনুমতি নেই — আবার লগইন করুন।", "error");
+    return true;
+  }
+  function customerById(id) {
+    for (var i = 0; i < state.customers.length; i++) if (String(state.customers[i].id) === String(id)) return state.customers[i];
+    return null;
+  }
+  function planById(id) {
+    if (id == null) return null;
+    for (var i = 0; i < state.plans.length; i++) if (String(state.plans[i].id) === String(id)) return state.plans[i];
+    return null;
+  }
+  function effectiveStatus(c) {
+    return Cloud.effectiveStatus({ role: "customer", subscription_status: c.subscription_status, subscription_end: c.subscription_end });
+  }
+  function activePlansList() {
+    return state.plans.filter(function (p) { return p.is_active !== false; });
+  }
 
-  $("#cancelBtn").addEventListener("click", resetForm);
+  /* ---------- modal ---------- */
+  function openModal() {
+    $("#adminModal").classList.add("show");
+    document.body.style.overflow = "hidden";
+  }
+  function closeModal() {
+    $("#adminModal").classList.remove("show");
+    document.body.style.overflow = "";
+  }
 
-  /* ---------- list ---------- */
-  function renderList() {
-    $("#total").textContent = tenders.length;
-    if (!tenders.length) {
-      $("#alist").innerHTML = '<div class="empty" style="padding:20px">কোনো টেন্ডার নেই। উপরে যোগ করুন।</div>';
+  /* ---------- gate / access ---------- */
+  function showGate() {
+    $("#gate").classList.remove("hidden");
+    $("#notAdmin").classList.add("hidden");
+    $("#panel").classList.add("hidden");
+    $("#logoutBtn").classList.add("hidden");
+  }
+  function showNotAdmin() {
+    $("#gate").classList.add("hidden");
+    $("#notAdmin").classList.remove("hidden");
+    $("#panel").classList.add("hidden");
+    $("#logoutBtn").classList.remove("hidden");
+  }
+  function gotMe(profile) {
+    state.me = profile;
+    if (!profile || profile.role !== "admin") { showNotAdmin(); return; }
+    $("#gate").classList.add("hidden");
+    $("#notAdmin").classList.add("hidden");
+    $("#panel").classList.remove("hidden");
+    $("#logoutBtn").classList.remove("hidden");
+    $("#adminWho").textContent = (profile.name || "") + (profile.email ? " · " + profile.email : "");
+    loadAll();
+  }
+
+  /* ---------- data ---------- */
+  function loadAll() {
+    return Promise.all([
+      Cloud.adminListPayments(),
+      Cloud.adminListCustomers(),
+      Cloud.adminListPlans(),
+      Cloud.getBootstrap().catch(function () { return { settings: {} }; }),
+      Cloud.listTenders().catch(function () { return []; })
+    ]).then(function (res) {
+      state.payments = res[0] || [];
+      state.customers = res[1] || [];
+      state.plans = res[2] || [];
+      state.settings = (res[3] && res[3].settings) || {};
+      state.tenders = res[4] || [];
+      renderStats();
+      renderCurrentTab();
+    }).catch(function (err) {
+      if (handleErr(err)) return;
+      toast(Cloud.errorMessage(err), "error");
+    });
+  }
+
+  function renderStats() {
+    var customers = state.customers.filter(function (c) { return c.role !== "admin"; });
+    var activeCount = customers.filter(function (c) { return effectiveStatus(c) === "active"; }).length;
+    var pending = state.payments.filter(function (p) { return p.status === "pending"; }).length;
+    function card(label, value) {
+      return '<div class="stat-card"><div class="stat-label">' + esc(label) + '</div><div class="stat-value">' + esc(value) + "</div></div>";
+    }
+    $("#adminStats").innerHTML =
+      card("মোট কাস্টমার", customers.length) +
+      card("সক্রিয় সাবস্ক্রিপশন", activeCount) +
+      card("পেন্ডিং পেমেন্ট", pending) +
+      card("মোট টেন্ডার", state.tenders.length);
+    $("#cntPending").textContent = pending ? String(pending) : "";
+  }
+
+  function renderCurrentTab() {
+    $$(".admin-subtab").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-tab") === state.tab);
+    });
+    var map = { payments: "tabPayments", customers: "tabCustomers", settings: "tabSettings", tenders: "tabTenders" };
+    Object.keys(map).forEach(function (k) {
+      $("#" + map[k]).classList.toggle("hidden", state.tab !== k);
+    });
+    if (state.tab === "payments") renderPayments();
+    else if (state.tab === "customers") renderCustomers();
+    else if (state.tab === "settings") renderSettings();
+    else if (state.tab === "tenders") renderTenders();
+  }
+
+  /* ---------- payments ---------- */
+  function renderPayments() {
+    var rows = state.payments.slice().sort(function (a, b) {
+      if (a.status === "pending" && b.status !== "pending") return -1;
+      if (a.status !== "pending" && b.status === "pending") return 1;
+      return new Date(b.created_at || 0) - new Date(a.created_at || 0);
+    });
+    var el = $("#paymentsTable");
+    if (!rows.length) {
+      el.innerHTML = '<p class="muted-text">এখনো কোনো পেমেন্ট অনুরোধ আসেনি।</p>';
       return;
     }
-    $("#alist").innerHTML = tenders.map(function (t) {
-      return '<div class="aitem">' +
-        '<div class="txt"><b>' + esc(t.title) + "</b>" +
-        "<small>" + esc((t.type === "block" ? "ব্লক" : t.type === "municipality" ? "পৌরসভা" : "দপ্তর")) +
-        " · " + esc(t.location) + " · শেষ " + esc(t.closingDate ? t.closingDate.replace("T", " ") : "—") +
-        (t.demo ? " · ডেমো" : "") + "</small></div>" +
-        '<div class="acts">' +
-          '<button class="mini" type="button" data-edit="' + esc(t.id) + '">✏️</button>' +
-          '<button class="mini del" type="button" data-del="' + esc(t.id) + '">🗑️</button>' +
+    el.innerHTML = "<table><thead><tr>" +
+      "<th>তারিখ</th><th>কাস্টমার</th><th>প্ল্যান ও মূল্য</th><th>UTR / মাধ্যম</th><th>স্ক্রিনশট</th><th>স্ট্যাটাস</th><th>অ্যাকশন / নোট</th>" +
+      "</tr></thead><tbody>" +
+      rows.map(function (p) {
+        var c = customerById(p.user_id);
+        var plan = planById(p.plan_id);
+        var action;
+        if (p.status === "pending") {
+          action = '<div class="action-group">' +
+            '<button type="button" class="btn sm success" data-pay-review="approved" data-id="' + esc(p.id) + '">✅ অনুমোদন</button>' +
+            '<button type="button" class="btn sm danger" data-pay-review="rejected" data-id="' + esc(p.id) + '">✕ বাতিল</button>' +
+            "</div>";
+        } else {
+          action = '<span class="status-badge status-' + esc(p.status) + '">' + esc(payStatusBn(p.status)) + "</span>" +
+            (p.admin_note ? '<span class="cell-sub">নোট: ' + esc(p.admin_note) + "</span>" : "") +
+            (p.reviewed_at ? '<span class="cell-sub">' + esc(fmtDate(p.reviewed_at)) + "</span>" : "");
+        }
+        return "<tr>" +
+          "<td>" + esc(fmtDate(p.created_at)) + "</td>" +
+          "<td><b>" + esc(c ? c.name : "—") + "</b>" +
+            (c && c.company_name ? '<span class="cell-sub">' + esc(c.company_name) + "</span>" : "") +
+            (c ? '<span class="cell-sub">' + esc(c.phone || "") + " · " + esc(c.email || "") + "</span>" : "") +
+          "</td>" +
+          "<td>" + esc(plan ? (plan.name_bn || plan.name) : "প্ল্যান #" + p.plan_id) +
+            '<span class="cell-sub"><b>' + money(p.amount_inr) + "</b>" + (plan ? " · " + esc(durationLabel(plan.duration_days)) : "") + "</span>" +
+          "</td>" +
+          "<td><code>" + esc(p.utr_number) + "</code>" +
+            (p.payment_method ? '<span class="cell-sub">' + esc(p.payment_method) + "</span>" : "") +
+            (p.notes ? '<span class="cell-sub">নোট: ' + esc(p.notes) + "</span>" : "") +
+          "</td>" +
+          "<td>" + (p.screenshot_path
+            ? '<button type="button" class="btn sm" data-shot="' + esc(p.screenshot_path) + '">📷 দেখুন</button>'
+            : '<span class="muted-text">নেই</span>') + "</td>" +
+          '<td><span class="status-badge status-' + esc(p.status) + '">' + esc(payStatusBn(p.status)) + "</span></td>" +
+          "<td>" + action + "</td>" +
+        "</tr>";
+      }).join("") +
+      "</tbody></table>";
+  }
+
+  function openReviewModal(reqId, decision) {
+    var p = null;
+    for (var i = 0; i < state.payments.length; i++) if (String(state.payments[i].id) === String(reqId)) { p = state.payments[i]; break; }
+    if (!p) return;
+    state.review = { id: p.id, decision: decision };
+    var c = customerById(p.user_id);
+    var plan = planById(p.plan_id);
+    var approve = decision === "approved";
+    $("#adminSheet").innerHTML = '' +
+      '<div class="sheet-head"><h2 id="adminModalTitle">' + (approve ? "পেমেন্ট অনুমোদন" : "পেমেন্ট বাতিল") + "</h2>" +
+      '<button type="button" class="close" data-close aria-label="বন্ধ">✕</button></div>' +
+      '<div class="review-sum">' +
+        "<div><b>কাস্টমার:</b> " + esc(c ? c.name : (p.user_id || "—")) + (c ? " · " + esc(c.phone || c.email || "") : "") + "</div>" +
+        "<div><b>প্ল্যান:</b> " + esc(plan ? (plan.name_bn || plan.name) : "প্ল্যান #" + p.plan_id) + " · <b>মূল্য:</b> " + money(p.amount_inr) + "</div>" +
+        "<div><b>UTR:</b> " + esc(p.utr_number) + " · <b>মাধ্যম:</b> " + esc(p.payment_method || "—") + "</div>" +
+        (p.notes ? "<div><b>কাস্টমারের নোট:</b> " + esc(p.notes) + "</div>" : "") +
+      "</div>" +
+      (approve
+        ? '<p class="muted-text" style="margin:0 0 10px">অনুমোদন করলে সাবস্ক্রিপশন এখনই সক্রিয় হবে (চলমান মেয়াদ থাকলে তার শেষ থেকে নতুন দিন যোগ হবে)।</p>'
+        : '<p class="muted-text" style="margin:0 0 10px">বাতিল করলে এই পেমেন্টে সাবস্ক্রিপশন সক্রিয় হবে না।</p>') +
+      '<div class="stack-form">' +
+        '<label>অ্যাডমিন নোট (ঐচ্ছিক)<input type="text" id="reviewNote" placeholder="যেমন: UTR মিলেছে / পেমেন্ট পাওয়া যায়নি"></label>' +
+        '<div class="action-group">' +
+          '<button type="button" class="btn ' + (approve ? "success" : "danger") + '" data-review-confirm="1">' + (approve ? "✅ হ্যাঁ, অনুমোদন করুন" : "✕ হ্যাঁ, বাতিল করুন") + "</button>" +
+          '<button type="button" class="btn" data-close>ফিরে যান</button>' +
         "</div>" +
       "</div>";
-    }).join("");
+    openModal();
   }
 
-  $("#alist").addEventListener("click", function (e) {
-    var ed = e.target.closest("[data-edit]");
-    if (ed) { edit(ed.getAttribute("data-edit")); return; }
-    var del = e.target.closest("[data-del]");
-    if (del) {
-      var id = del.getAttribute("data-del");
-      if (!confirm("এই টেন্ডারটি মুছে ফেলবেন?")) return;
-      tenders = tenders.filter(function (t) { return t.id !== id; });
-      save(); renderList();
+  function confirmReview(btn) {
+    if (!state.review) return;
+    var noteEl = $("#reviewNote");
+    var note = noteEl ? noteEl.value.trim() : "";
+    var r = state.review;
+    setBusy(btn, true, "অপেক্ষা করুন…");
+    Cloud.adminReviewPayment(r.id, r.decision, note || null).then(function (res) {
+      state.review = null;
+      closeModal();
+      toast((res && res.message) || "সম্পন্ন ✅", "success");
+      return loadAll();
+    }).catch(function (err) {
+      if (handleErr(err)) return;
+      toast(Cloud.errorMessage(err), "error");
+      setBusy(btn, false);
+    });
+  }
+
+  function openShotModal(path) {
+    $("#adminSheet").innerHTML = '' +
+      '<div class="sheet-head"><h2 id="adminModalTitle">পেমেন্ট স্ক্রিনশট</h2>' +
+      '<button type="button" class="close" data-close aria-label="বন্ধ">✕</button></div>' +
+      '<div id="shotBody"><p class="muted-text">লোড হচ্ছে…</p></div>';
+    openModal();
+    Cloud.getPaymentScreenshotUrl(path).then(function (url) {
+      if (!url) throw new Error("স্ক্রিনশটের লিংক পাওয়া যায়নি");
+      var body = $("#shotBody");
+      if (!body) return;
+      var isPdf = /\.pdf$/i.test(String(path));
+      body.innerHTML = '<p class="muted-text" style="margin:0 0 10px"><a href="' + esc(url) + '" target="_blank" rel="noopener">নতুন ট্যাবে খুলুন ↗</a></p>' +
+        (isPdf
+          ? '<iframe class="shot-frame" src="' + esc(url) + '" title="পেমেন্ট স্ক্রিনশট"></iframe>'
+          : '<img class="shot-img" src="' + esc(url) + '" alt="পেমেন্ট স্ক্রিনশট">');
+    }).catch(function (err) {
+      if (handleErr(err)) return;
+      var body = $("#shotBody");
+      if (body) body.innerHTML = '<p class="muted-text">স্ক্রিনশট লোড হয়নি: ' + esc(Cloud.errorMessage(err)) + "</p>";
+    });
+  }
+
+  /* ---------- customers ---------- */
+  function renderCustomers() {
+    var rows = state.customers.filter(function (c) { return c.role !== "admin"; });
+    var el = $("#customersTable");
+    if (!rows.length) {
+      el.innerHTML = '<p class="muted-text">এখনো কোনো কাস্টমার রেজিস্ট্রেশন করেনি।</p>';
+      return;
     }
-  });
-
-  /* ---------- auto collected tenders ---------- */
-  var autoItems = [];
-  function renderAuto() {
-    var panel = $("#autoPanel");
-    if (!autoItems.length) { panel.style.display = "none"; return; }
-    $("#autoTotal").textContent = autoItems.length;
-    $("#autolist").innerHTML = autoItems.map(function (t, i) {
-      return '<div class="aitem">' +
-        '<div class="txt"><b>' + esc(t.title) + "</b>" +
-        "<small>শেষ " + esc(t.closingDate ? String(t.closingDate).replace("T", " ") : "—") +
-        (t.refNo ? " · " + esc(t.refNo) : "") + "</small></div>" +
-        '<div class="acts"><button class="mini" type="button" data-auto="' + i + '">➕ যোগ</button></div>' +
-      "</div>";
-    }).join("");
-    panel.style.display = "block";
+    rows.sort(function (a, b) {
+      var order = { active: 0, pending: 1, expired: 2, suspended: 3 };
+      var oa = order[effectiveStatus(a)], ob = order[effectiveStatus(b)];
+      if (oa !== ob) return (oa == null ? 9 : oa) - (ob == null ? 9 : ob);
+      return new Date(b.created_at || 0) - new Date(a.created_at || 0);
+    });
+    var fallbackPlan = activePlansList()[0] ? activePlansList()[0].id : "";
+    el.innerHTML = "<table><thead><tr>" +
+      "<th>কাস্টমার</th><th>যোগাযোগ</th><th>স্ট্যাটাস</th><th>প্ল্যান ও মেয়াদ</th><th>নোট</th><th>সাবস্ক্রিপশন অ্যাকশন</th>" +
+      "</tr></thead><tbody>" +
+      rows.map(function (c) {
+        var eff = effectiveStatus(c);
+        var plan = planById(c.plan_id);
+        var planId = c.plan_id || fallbackPlan;
+        return "<tr>" +
+          "<td><b>" + esc(c.name || "—") + "</b>" +
+            (c.company_name ? '<span class="cell-sub">' + esc(c.company_name) + "</span>" : "") +
+            '<span class="cell-sub">যোগদান: ' + esc(fmtDate(c.created_at)) + "</span>" +
+          "</td>" +
+          "<td>" + esc(c.phone || "—") + '<span class="cell-sub">' + esc(c.email || "") + "</span></td>" +
+          '<td><span class="status-badge status-' + esc(eff) + '">' + esc(subStatusBn(eff)) + "</span>" +
+            (c.role === "admin" ? '<span class="cell-sub">অ্যাডমিন</span>' : "") + "</td>" +
+          "<td>" + esc(plan ? (plan.name_bn || plan.name) : "—") +
+            (c.subscription_start ? '<span class="cell-sub">শুরু: ' + esc(fmtDate(c.subscription_start)) + "</span>" : "") +
+            (c.subscription_end ? '<span class="cell-sub">শেষ: ' + esc(fmtDate(c.subscription_end)) + "</span>" : "") +
+          "</td>" +
+          "<td>" + (c.notes ? esc(c.notes) : '<span class="muted-text">—</span>') + "</td>" +
+          "<td>" +
+            '<div class="action-group">' +
+              '<button type="button" class="btn sm success" data-sub-action="activate" data-days="30" data-uid="' + esc(c.id) + '" data-plan="' + esc(planId) + '">সক্রিয় +৩০ দিন</button>' +
+              '<button type="button" class="btn sm success" data-sub-action="activate" data-days="365" data-uid="' + esc(c.id) + '" data-plan="' + esc(planId) + '">+১ বছর</button>' +
+              '<button type="button" class="btn sm" data-sub-action="expire" data-uid="' + esc(c.id) + '">মেয়াদ শেষ</button>' +
+              '<button type="button" class="btn sm danger" data-sub-action="suspend" data-uid="' + esc(c.id) + '">স্থগিত</button>' +
+              '<button type="button" class="btn sm" data-sub-action="pending" data-uid="' + esc(c.id) + '">পেন্ডিং</button>' +
+              '<button type="button" class="btn sm" data-sub-action="note" data-uid="' + esc(c.id) + '">নোট</button>' +
+            "</div>" +
+          "</td>" +
+        "</tr>";
+      }).join("") +
+      "</tbody></table>";
   }
-  function loadAuto() {
-    fetch("auto-tenders.json?v=" + Date.now(), { cache: "no-store" })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (d) {
-        var arr = Array.isArray(d) ? d : (d && typeof d === "object" ? [d] : []);
-        autoItems = arr.filter(function (t) { return t && t.title; });
-        renderAuto();
-      })
-      .catch(function () {});
+
+  function callSetSub(btn, uid, action, planId, days, note) {
+    setBusy(btn, true, "অপেক্ষা করুন…");
+    Cloud.adminSetSubscription(uid, action, planId ? Number(planId) : null, days ? Number(days) : null, note).then(function (res) {
+      toast((res && res.message) || "সেভ হয়েছে ✅", "success");
+      return loadAll();
+    }).catch(function (err) {
+      if (handleErr(err)) return;
+      toast(Cloud.errorMessage(err), "error");
+      setBusy(btn, false);
+    });
   }
 
-  $("#autolist").addEventListener("click", function (e) {
-    var b = e.target.closest("[data-auto]");
-    if (!b) return;
-    var t = autoItems[Number(b.getAttribute("data-auto"))];
-    if (!t) return;
-    $("#f_id").value = "";
-    $("#f_title").value = t.title || "";
-    $("#f_ref").value = t.refNo || "";
-    $("#f_org").value = t.org || "";
-    $("#f_val").value = t.value || "";
-    $("#f_close").value = toLocalInput(t.closingDate);
-    $("#f_open").value = toLocalInput(t.openingDate);
-    $("#f_src").value = t.sourceUrl || "https://wbtenders.gov.in/";
-    $("#f_sum").value = "";
-    $("#f_type").value = "department";
-    fillLocations("department");
-    $("#formTitle").textContent = "➕ নতুন টেন্ডার যোগ করুন";
-    $("#saveBtn").textContent = "সেভ করুন";
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  });
-
-  /* ---------- import / export ---------- */
-  $("#exportBtn").addEventListener("click", function () {
-    var pub = tenders.filter(function (t) { return !t.demo; });
-    if (!pub.length) { alert("আসল টেন্ডার নেই। আগে উপরের ফর্মে যোগ করুন।"); return; }
-    var msg = pub.length + "টি টেন্ডার ডাউনলোড হবে।" +
-      (tenders.length > pub.length ? "\n(" + (tenders.length - pub.length) + "টি ডেমো বাদ যাবে।)" : "") +
-      "\n\nএই tenders.json ফাইলটি GitHub-এ আপলোড করলেই সবাই দেখতে পাবে।";
-    if (!confirm(msg)) return;
-    var blob = new Blob([JSON.stringify(pub, null, 2)], { type: "application/json" });
-    var a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "tenders.json";
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1500);
-  });
-
-  $("#importFile").addEventListener("change", function (e) {
-    var f = e.target.files && e.target.files[0];
-    if (!f) return;
-    var r = new FileReader();
-    r.onload = function () {
-      try {
-        var data = JSON.parse(r.result);
-        if (!Array.isArray(data)) throw new Error("array নয়");
-        tenders = data;
-        save(); renderList();
-        alert("✅ " + data.length + "টি টেন্ডার আপলোড হয়েছে।");
-      } catch (err) {
-        alert("ফাইলটি ঠিক নেই: " + err.message);
-      }
-      e.target.value = "";
+  function triggerSubAction(btn) {
+    var action = btn.getAttribute("data-sub-action");
+    var uid = btn.getAttribute("data-uid");
+    var planId = btn.getAttribute("data-plan") || null;
+    var days = btn.getAttribute("data-days") || null;
+    if (action === "note") {
+      var c = customerById(uid);
+      var note = window.prompt("কাস্টমারের জন্য অ্যাডমিন নোট:", (c && c.notes) || "");
+      if (note === null) return;
+      callSetSub(btn, uid, "note", null, null, note.trim());
+      return;
+    }
+    if (action === "activate") {
+      if (!planId) { toast("আগে প্ল্যান সেটিংসে অন্তত একটি প্ল্যান রাখুন।", "error"); return; }
+      callSetSub(btn, uid, "activate", planId, days, null);
+      return;
+    }
+    var labels = {
+      suspend: "এই কাস্টমারের সাবস্ক্রিপশন স্থগিত করবেন?",
+      expire: "সাবস্ক্রিপশনের মেয়াদ এখনই শেষ করবেন?",
+      pending: "কাস্টমারকে আবার পেন্ডিং অবস্থায় পাঠাবেন?"
     };
-    r.readAsText(f);
-  });
+    if (!window.confirm(labels[action] || "নিশ্চিত?")) return;
+    callSetSub(btn, uid, action, null, null, null);
+  }
 
-  $("#resetBtn").addEventListener("click", function () {
-    if (!confirm("সব পরিবর্তন মুছে ডেমো তালিকায় ফিরে যাবেন?")) return;
-    localStorage.removeItem(STORE);
-    load(); renderList();
-    alert("ডেমোতে রিসেট হয়েছে।");
-  });
+  /* ---------- settings & plans ---------- */
+  var SETTING_KEYS = ["app_name", "app_subtitle", "support_phone", "support_email", "admin_upi_id", "admin_upi_name", "payment_instructions"];
 
-  $("#logoutBtn").addEventListener("click", function () {
-    sessionStorage.removeItem("es_admin_ok");
-    location.reload();
-  });
+  function renderSettings() {
+    var form = $("#settingsForm");
+    SETTING_KEYS.forEach(function (k) {
+      if (form.elements[k]) form.elements[k].value = state.settings[k] || "";
+    });
+    var box = $("#plansEditor");
+    if (!state.plans.length) {
+      box.innerHTML = '<p class="muted-text">কোনো প্ল্যান নেই। <code>supabase/schema.sql</code> চালালে ডিফল্ট ৩টি প্ল্যান আসবে।</p>';
+      return;
+    }
+    box.innerHTML = state.plans.map(function (p) {
+      var feats = Array.isArray(p.features_json) ? p.features_json : [];
+      return '<form class="plan-form stack-form" data-plan-form="' + esc(p.id) + '">' +
+        '<div class="plan-form-head"><b>' + esc(p.name_bn || p.name) + "</b><small>" + esc(p.code) + " · #" + esc(p.id) + "</small></div>" +
+        '<div class="grid-2">' +
+          '<label>প্ল্যানের নাম (বাংলা)<input type="text" name="name_bn" required value="' + esc(p.name_bn || "") + '"></label>' +
+          '<label>দাম (₹)<input type="number" name="price_inr" min="0" step="1" required value="' + esc(p.price_inr) + '"></label>' +
+        "</div>" +
+        '<div class="grid-2">' +
+          '<label>মেয়াদ (দিন)<input type="number" name="duration_days" min="1" step="1" required value="' + esc(p.duration_days) + '"></label>' +
+          '<label>ব্যাজ<input type="text" name="badge" value="' + esc(p.badge || "") + '"></label>' +
+        "</div>" +
+        '<label>বিবরণ<input type="text" name="description" value="' + esc(p.description || "") + '"></label>' +
+        '<label>সুবিধাগুলো (প্রতি লাইনে একটি)<textarea name="features" rows="4">' + esc(feats.join("\n")) + "</textarea></label>" +
+        '<label class="check-row"><input type="checkbox" name="is_active"' + (p.is_active !== false ? " checked" : "") + "> অ্যাক্টিভ (ওয়েবসাইটে দেখাবে)</label>" +
+        '<button type="submit" class="btn primary sm">সেভ করুন</button>' +
+      "</form>";
+    }).join("");
+  }
 
-  fillLocations("block");
+  function saveSettings(form) {
+    var fd = new FormData(form);
+    var vals = {};
+    SETTING_KEYS.forEach(function (k) { vals[k] = String(fd.get(k) || "").trim(); });
+    if (!vals.admin_upi_id) { toast("Admin UPI ID দিন।", "error"); return; }
+    if (!vals.app_name) vals.app_name = "E solution.in";
+    var btn = form.querySelector('button[type="submit"]');
+    setBusy(btn, true, "সেভ হচ্ছে…");
+    Cloud.adminUpdateSettings(vals).then(function (res) {
+      toast((res && res.message) || "সেটিংস সেভ হয়েছে ✅", "success");
+      return loadAll();
+    }).catch(function (err) {
+      if (handleErr(err)) return;
+      toast(Cloud.errorMessage(err), "error");
+      setBusy(btn, false);
+    });
+  }
+
+  function savePlan(form) {
+    var planId = form.getAttribute("data-plan-form");
+    var fd = new FormData(form);
+    var payload = {
+      id: planId,
+      name_bn: String(fd.get("name_bn") || "").trim(),
+      price_inr: Number(fd.get("price_inr")),
+      duration_days: Number(fd.get("duration_days")),
+      badge: String(fd.get("badge") || "").trim(),
+      description: String(fd.get("description") || "").trim(),
+      features: String(fd.get("features") || "").split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean),
+      is_active: !!fd.get("is_active")
+    };
+    if (!payload.name_bn) { toast("প্ল্যানের নাম দিন।", "error"); return; }
+    if (isNaN(payload.price_inr) || payload.price_inr < 0) { toast("দাম ঠিক নেই।", "error"); return; }
+    if (isNaN(payload.duration_days) || payload.duration_days < 1) { toast("মেয়াদ কমপক্ষে ১ দিন হতে হবে।", "error"); return; }
+    var btn = form.querySelector('button[type="submit"]');
+    setBusy(btn, true, "সেভ হচ্ছে…");
+    Cloud.adminUpdatePlan(payload).then(function (res) {
+      toast((res && res.message) || "প্ল্যান সেভ হয়েছে ✅", "success");
+      return loadAll();
+    }).catch(function (err) {
+      if (handleErr(err)) return;
+      toast(Cloud.errorMessage(err), "error");
+      setBusy(btn, false);
+    });
+  }
+
+  /* ---------- tenders (read-only) ---------- */
+  function renderTenders() {
+    var rows = state.tenders.slice().sort(function (a, b) {
+      return new Date(a.closing_date || 0) - new Date(b.closing_date || 0);
+    });
+    var el = $("#tendersTable");
+    if (!rows.length) {
+      el.innerHTML = '<p class="muted-text">এখনো Supabase-এ কোনো টেন্ডার আসেনি। GitHub Actions (বা লোকাল টাস্ক) একবার চললে এখানে দেখা যাবে।</p>';
+      return;
+    }
+    el.innerHTML = "<table><thead><tr>" +
+      "<th>ধরন</th><th>শিরোনাম ও রেফ</th><th>জেলা</th><th>জমার শেষ</th><th>মূল্য</th>" +
+      "</tr></thead><tbody>" +
+      rows.slice(0, 300).map(function (t) {
+        var tags = '<span class="status-badge status-pending">' + esc(TYPE_BN[t.type] || t.type || "দপ্তর") + "</span>";
+        if (t.auto) tags += ' <span class="status-badge status-approved">🤖 অটো</span>';
+        if (t.demo) tags += ' <span class="status-badge status-pending">ডেমো</span>';
+        if (t.extended) tags += ' <span class="status-badge status-approved">তারিখ বাড়ানো</span>';
+        return "<tr>" +
+          "<td>" + tags + "</td>" +
+          "<td><b>" + esc(t.title || "—") + "</b>" +
+            (t.ref_no ? '<span class="cell-sub">রেফ: ' + esc(t.ref_no) + "</span>" : "") +
+            (t.org ? '<span class="cell-sub">' + esc(t.org) + "</span>" : "") +
+          "</td>" +
+          "<td>" + esc(DISTRICT_BN[t.district] || t.district || "—") + "</td>" +
+          "<td>" + esc(fmtDate(t.closing_date)) + "</td>" +
+          "<td>" + money(t.value) + "</td>" +
+        "</tr>";
+      }).join("") +
+      "</tbody></table>" +
+      (rows.length > 300 ? '<p class="muted-text">প্রথম ৩০০টি দেখানো হচ্ছে (মোট ' + rows.length + "টি)।</p>" : "");
+  }
+
+  /* ---------- events ---------- */
+  function bind() {
+    $("#loginForm").addEventListener("submit", function (e) {
+      e.preventDefault();
+      if (!Cloud.configured()) { toast("আগে supabase-config.js-এ URL ও anon key বসান।", "error"); return; }
+      var form = e.target;
+      var fd = new FormData(form);
+      var btn = form.querySelector('button[type="submit"]');
+      setBusy(btn, true, "লগইন হচ্ছে…");
+      Cloud.signIn(String(fd.get("email") || "").trim(), String(fd.get("password") || "")).then(function () {
+        return Cloud.getMe();
+      }).then(function (data) {
+        form.reset();
+        setBusy(btn, false);
+        gotMe(data.profile);
+      }).catch(function (err) {
+        toast(Cloud.errorMessage(err), "error");
+        setBusy(btn, false);
+      });
+    });
+
+    $("#logoutBtn").addEventListener("click", function () {
+      Cloud.signOut().then(function () {
+        state.me = null;
+        state.review = null;
+        closeModal();
+        showGate();
+        toast("লগআউট হয়েছে");
+      });
+    });
+
+    document.addEventListener("click", function (e) {
+      var tabBtn = e.target.closest(".admin-subtab");
+      if (tabBtn) { state.tab = tabBtn.getAttribute("data-tab"); renderCurrentTab(); return; }
+
+      if (e.target === $("#adminModal")) { closeModal(); return; }
+      var close = e.target.closest("[data-close]");
+      if (close) { closeModal(); return; }
+
+      var review = e.target.closest("[data-pay-review]");
+      if (review) {
+        openReviewModal(review.getAttribute("data-id"), review.getAttribute("data-pay-review"));
+        return;
+      }
+      var confirm = e.target.closest("[data-review-confirm]");
+      if (confirm) { confirmReview(confirm); return; }
+
+      var shot = e.target.closest("[data-shot]");
+      if (shot) { openShotModal(shot.getAttribute("data-shot")); return; }
+
+      var sub = e.target.closest("[data-sub-action]");
+      if (sub) { triggerSubAction(sub); return; }
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") closeModal();
+    });
+
+    $("#tabSettings").addEventListener("submit", function (e) {
+      var form = e.target;
+      if (form.id === "settingsForm") { e.preventDefault(); saveSettings(form); return; }
+      if (form.hasAttribute("data-plan-form")) { e.preventDefault(); savePlan(form); }
+    });
+  }
+
+  function init() {
+    Cloud.configure(window.ES_SUPABASE || {});
+    $("#configNotice").classList.toggle("hidden", Cloud.configured());
+    bind();
+    if (Cloud.configured() && Cloud.hasSession()) {
+      Cloud.getMe().then(function (data) {
+        gotMe(data.profile);
+      }).catch(function (err) {
+        if (isAuthError(err)) { try { Cloud.signOut(); } catch (e) {} }
+        showGate();
+      });
+    } else {
+      showGate();
+    }
+  }
+
+  init();
 })();
