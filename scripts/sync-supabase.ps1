@@ -114,7 +114,7 @@ function Convert-ToLegacy {
   param($Row)
   $closing = ConvertTo-IstText ([string]$Row.closing_date) "yyyy-MM-ddTHH:mm"
   $opening = ConvertTo-IstText ([string]$Row.opening_date) "yyyy-MM-ddTHH:mm"
-  $publish = ConvertTo-IstText ([string]$Row.publish_date) "yyyy-MM-dd"
+  $publish = ConvertTo-IstText ([string]$Row.publish_date) "yyyy-MM-ddTHH:mm"
   $added = $null
   if ($Row.added_at) { $added = ([string]$Row.added_at).Substring(0, [Math]::Min(10, ([string]$Row.added_at).Length)) }
   $val = $null
@@ -162,10 +162,9 @@ function Convert-ToRow {
   $addedRaw = [string]$T.addedAt
   if ($addedRaw -match '^\d{4}-\d{2}-\d{2}') { $added = $addedRaw.Substring(0, 10) }
   $district = [string]$T.district
-  if ([string]::IsNullOrWhiteSpace($district)) { $district = [string]$T.location }
-  if ([string]::IsNullOrWhiteSpace($district)) { $district = "murshidabad" }
+  if ([string]::IsNullOrWhiteSpace($district)) { $district = "" }
   $sourceUrl = [string]$T.sourceUrl
-  if ([string]::IsNullOrWhiteSpace($sourceUrl)) { $sourceUrl = "https://wbtenders.gov.in/" }
+  if ([string]::IsNullOrWhiteSpace($sourceUrl)) { $sourceUrl = "https://tenders.wb.gov.in/" }
   return [ordered]@{
     id            = $id
     title         = $title
@@ -186,21 +185,31 @@ function Convert-ToRow {
     demo          = $false
     added_at      = $added
     extended      = [bool]$T.extended
+    updated_at    = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", $inv)
   }
 }
 
 try {
   if ($Pull) {
-    $raw = Invoke-Sb -Method "GET" -Path "/rest/v1/tenders?select=*&auto=eq.true&order=closing_date.asc&limit=1000"
-    $rows = @()
-    if (-not [string]::IsNullOrWhiteSpace($raw)) {
-      $parsed = $raw | ConvertFrom-Json
-      if ($null -ne $parsed) { $rows = @($parsed) }
+    $rows = New-Object System.Collections.ArrayList
+    $offset = 0
+    $pageSize = 1000
+    while ($true) {
+      $raw = Invoke-Sb -Method "GET" -Path ("/rest/v1/tenders?select=*&auto=eq.true&order=closing_date.asc,id.asc&limit=" + $pageSize + "&offset=" + $offset)
+      $pageRows = @()
+      if (-not [string]::IsNullOrWhiteSpace($raw)) {
+        $parsed = $raw | ConvertFrom-Json
+        if ($null -ne $parsed) { $pageRows = @($parsed) }
+      }
+      if ($pageRows.Count -eq 0) { break }
+      foreach ($r in $pageRows) { [void]$rows.Add($r) }
+      if ($pageRows.Count -lt $pageSize) { break }
+      $offset += $pageRows.Count
     }
-    $legacy = @()
-    foreach ($r in $rows) { $legacy += (Convert-ToLegacy $r) }
+    $legacy = New-Object System.Collections.ArrayList
+    foreach ($r in $rows) { [void]$legacy.Add((Convert-ToLegacy $r)) }
     $json = "[]"
-    if ($legacy.Count -gt 0) { $json = ConvertTo-Json -InputObject $legacy -Depth 6 -Compress }
+    if ($legacy.Count -gt 0) { $json = ConvertTo-Json -InputObject @($legacy) -Depth 6 -Compress }
     $dir = Split-Path -Parent $StorePath
     if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
     [System.IO.File]::WriteAllText($StorePath, $json, (New-Object System.Text.UTF8Encoding($false)))
@@ -216,10 +225,10 @@ try {
         if ($null -ne $parsed) { $items = @($parsed) }
       }
     }
-    $rows = @()
+    $rows = New-Object System.Collections.ArrayList
     foreach ($t in $items) {
       $row = Convert-ToRow $t
-      if ($null -ne $row) { $rows += $row }
+      if ($null -ne $row) { [void]$rows.Add($row) }
     }
 
     $upserted = 0
@@ -229,13 +238,23 @@ try {
       $json = ConvertTo-Json -InputObject $chunk -Depth 5 -Compress
       Invoke-Sb -Method "POST" -Path "/rest/v1/tenders?on_conflict=id" -Json $json -Prefer "resolution=merge-duplicates,return=minimal" | Out-Null
       $upserted += $chunk.Count
+      if (($upserted % 2000) -eq 0) { Write-Output ("supabase push progress: " + $upserted + "/" + $rows.Count) }
     }
 
-    $existingRaw = Invoke-Sb -Method "GET" -Path "/rest/v1/tenders?select=id&auto=eq.true&limit=1000"
-    $existing = @()
-    if (-not [string]::IsNullOrWhiteSpace($existingRaw)) {
-      $parsed = $existingRaw | ConvertFrom-Json
-      if ($null -ne $parsed) { $existing = @($parsed) }
+    $existing = New-Object System.Collections.ArrayList
+    $offset = 0
+    $pageSize = 1000
+    while ($true) {
+      $existingRaw = Invoke-Sb -Method "GET" -Path ("/rest/v1/tenders?select=id&auto=eq.true&order=id.asc&limit=" + $pageSize + "&offset=" + $offset)
+      $pageRows = @()
+      if (-not [string]::IsNullOrWhiteSpace($existingRaw)) {
+        $parsed = $existingRaw | ConvertFrom-Json
+        if ($null -ne $parsed) { $pageRows = @($parsed) }
+      }
+      if ($pageRows.Count -eq 0) { break }
+      foreach ($r in $pageRows) { [void]$existing.Add($r) }
+      if ($pageRows.Count -lt $pageSize) { break }
+      $offset += $pageRows.Count
     }
     $keep = @{}
     foreach ($r in $rows) { $keep[[string]$r.id] = $true }
