@@ -559,7 +559,7 @@
     var areas = Object.keys(seenDistricts).length;
     $("#statActive").textContent = active;
     $("#statSoon").textContent = soon;
-    $("#statAreas").textContent = areas || (window.DISTRICTS || []).length || 21;
+    $("#statAreas").textContent = areas || (window.DISTRICTS || []).length || 22;
   }
 
   function renderDistricts() {
