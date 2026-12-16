@@ -1,8 +1,10 @@
 name: Auto tender update
 
+# Note: GitHub-hosted runners cannot reach the West Bengal portal
+# (tenders.wb.gov.in). Scheduled collection runs on the owner's PC through
+# scripts/run-local.ps1 (Windows Task Scheduler). This workflow is kept for
+# manual runs from a reachable network.
 on:
-  schedule:
-    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 permissions:
