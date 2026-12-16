@@ -250,24 +250,44 @@
 
   function listTenders() {
     /* Load every active tender in pages (PostgREST caps each response around 1000 rows).
-       Uses keyset pagination on the primary key (id > last id), which stays stable
-       even while the background collector is inserting or pruning rows. */
+       Pages are requested in parallel batches of 10 with a deterministic id order;
+       results are de-duplicated by id. */
     var PAGE = 1000;
+    var BATCH = 10;
     var cols = "id,title,ref_no,org,type,location,district,category,value,publish_date,closing_date,opening_date,source_url,pdf_url,summary,auto,demo,added_at,extended";
     var all = [];
-    var guard = 0;
-    function page(lastId) {
-      guard++;
-      var path = "tenders?select=" + cols + "&order=id.asc&limit=" + PAGE;
-      if (lastId) path += "&id=gt." + encodeURIComponent(lastId);
-      return get(path).then(function (rows) {
-        rows = rows || [];
-        if (!rows.length || guard > 150) return all;
-        for (var i = 0; i < rows.length; i++) all.push(rows[i]);
-        return page(rows[rows.length - 1].id);
+    var seen = {};
+    var rounds = 0;
+    function addRows(rows) {
+      for (var i = 0; i < rows.length; i++) {
+        var row = rows[i];
+        if (!row || !row.id || seen[row.id]) continue;
+        seen[row.id] = true;
+        all.push(row);
+      }
+    }
+    function batch(start) {
+      rounds++;
+      var jobs = [];
+      for (var i = 0; i < BATCH; i++) {
+        (function (off) {
+          jobs.push(get("tenders?select=" + cols + "&order=id.asc&limit=" + PAGE + "&offset=" + off).then(function (rows) {
+            return { off: off, rows: rows || [] };
+          }));
+        })(start + i * PAGE);
+      }
+      return Promise.all(jobs).then(function (results) {
+        results.sort(function (a, b) { return a.off - b.off; });
+        var done = false;
+        for (var j = 0; j < results.length; j++) {
+          addRows(results[j].rows);
+          if (results[j].rows.length < PAGE) { done = true; break; }
+        }
+        if (done || rounds >= 30) return all;
+        return batch(start + BATCH * PAGE);
       });
     }
-    return page("");
+    return batch(0);
   }
 
   /* ---------- payment requests ---------- */
