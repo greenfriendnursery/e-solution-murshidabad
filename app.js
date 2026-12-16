@@ -20,6 +20,7 @@
     view: "tenders",
     tenders: [],
     tendersLoaded: false,
+    tendersLoading: false,
     shown: PAGE_SIZE,
     q: "", type: "all", loc: "all", district: "all", sort: "closing", savedOnly: false
   };
@@ -803,7 +804,10 @@
   }
   function loadTenders(silent) {
     if (!state.user || !isActive()) return Promise.resolve();
+    if (state.tendersLoading) return Promise.resolve();
+    state.tendersLoading = true;
     return Cloud.listTenders().then(function (rows) {
+      state.tendersLoading = false;
       var list = (rows || []).map(mapTender);
       var prevCount = state.tenders.length;
       state.tenders = list.length ? list : demoFallback();
@@ -815,6 +819,7 @@
       if (silent && prevCount > 0 && list.length > prevCount) toast("🆕 নতুন টেন্ডার যোগ হয়েছে");
       return list;
     }).catch(function (err) {
+      state.tendersLoading = false;
       if (handleAuthLoss(err)) return;
       if (!state.tendersLoaded) {
         state.tenders = demoFallback();
@@ -1080,6 +1085,7 @@
   function boot() {
     Cloud.configure(window.ES_SUPABASE || {});
     bindEvents();
+    renderDistricts();
     registerSw();
     renderPublicPlans();
     if (!Cloud.configured()) {
