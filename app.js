@@ -9,6 +9,7 @@
   var TYPE_BN = { block: "ব্লক", municipality: "পৌরসভা", department: "দপ্তর" };
   var STORE_SAVED = "es_saved_v1";
   var STORE_DEMO_HIDE = "es_demo_hidden_v1";
+  var PAGE_SIZE = 60;
 
   var state = {
     user: null,
@@ -19,6 +20,7 @@
     view: "tenders",
     tenders: [],
     tendersLoaded: false,
+    shown: PAGE_SIZE,
     q: "", type: "all", loc: "all", district: "all", sort: "closing", savedOnly: false
   };
 
@@ -84,21 +86,29 @@
   }
   function districtOf(t) {
     if (t.district) return t.district;
-    return "murshidabad";
+    return "";
   }
   function normalizeTender(t) {
     if (!t) return t;
     if (!TYPE_BN[t.type]) t.type = "department";
-    if (!t.district) t.district = "murshidabad";
+    if (!t.district) t.district = "";
     return t;
   }
+  function orgShort(t) {
+    var s = String(t.org || "").split("||")[0].trim();
+    if (s.length > 60) s = s.slice(0, 57) + "...";
+    return s;
+  }
   function locLabel(t) {
-    var place = districtBn(districtOf(t));
+    var id = districtOf(t);
+    var place = districtBn(id);
     var code = t.location || "";
     var known = findAuth(t.type, code);
-    var loc = known || (code && !t.auto ? code : "");
+    var loc = known || (code && !t.auto && code !== id ? code : "");
     if (place && loc && loc !== place) loc = place + " · " + loc;
-    return loc || place || "—";
+    if (loc) return loc;
+    if (place) return place;
+    return orgShort(t) || "রাজ্যব্যাপী";
   }
   function planById(id) {
     if (id == null) return null;
@@ -556,6 +566,7 @@
     var sel = $("#districtFilter");
     if (!sel) return;
     var html = '<option value="all">সব জেলা</option>';
+    html += '<option value="statewide">রাজ্যব্যাপী / অন্যান্য</option>';
     (window.DISTRICTS || []).forEach(function (d) {
       html += '<option value="' + esc(d[0]) + '">' + esc(d[1]) + "</option>";
     });
@@ -591,7 +602,9 @@
       if (state.type === "auto") {
         if (!t.auto) return false;
       } else if (state.type !== "all" && t.type !== state.type) return false;
-      if (state.district !== "all" && districtOf(t) !== state.district) return false;
+      if (state.district === "statewide") {
+        if (districtOf(t) !== "") return false;
+      } else if (state.district !== "all" && districtOf(t) !== state.district) return false;
       if (state.loc !== "all" && t.location !== state.loc) return false;
       if (!q) return true;
       var hay = [t.title, t.refNo, t.org, t.category, t.location, districtBn(districtOf(t)), authName(t.type, t.location)].join(" ").toLowerCase();
@@ -642,7 +655,17 @@
         "<br><br>অন্য এলাকা বা ফিল্টার বেছে দেখুন।</div>";
       return;
     }
-    box.innerHTML = list.map(cardHTML).join("");
+    var shown = Math.min(state.shown, list.length);
+    var html = list.slice(0, shown).map(cardHTML).join("");
+    if (shown < list.length) {
+      html += '<div class="load-more" style="display:flex;justify-content:center;padding:14px 0"><button class="btn primary" type="button" data-load-more="1">আরও দেখুন (' +
+        (list.length - shown) + "টি বাকি)</button></div>";
+    }
+    box.innerHTML = html;
+  }
+  function resetList() {
+    state.shown = PAGE_SIZE;
+    renderList();
   }
 
   function findTender(id) {
@@ -656,7 +679,7 @@
     if (!t) return;
     var isSaved = saved.indexOf(t.id) !== -1;
     var loc = locLabel(t);
-    var source = t.sourceUrl || "https://wbtenders.gov.in/";
+    var source = t.sourceUrl || "https://tenders.wb.gov.in/";
     $("#sheet").innerHTML = '' +
       '<div class="sheet-head">' +
         '<h2 id="mTitle">' + esc(t.title) + "</h2>" +
@@ -670,9 +693,10 @@
         dueBadge(t.closingDate) +
       "</div>" +
       (t.summary && !t.auto ? '<p style="margin:10px 0 0;color:#473930;font-size:13.5px">' + esc(t.summary) + "</p>" : "") +
-      (t.auto ? '<p style="margin:8px 0 0;color:#7A5600;background:#FFF6DF;border:1px solid #F3D48A;border-radius:10px;padding:8px 10px;font-size:12px">🤖 স্বয়ংক্রিয়ভাবে সরকারি পোর্টাল থেকে এসেছে। দপ্তর ও টেন্ডার মূল্য এখনো যোগ হয়নি — পোর্টালে গিয়ে দেখুন।</p>' : "") +
+      (t.auto ? '<p style="margin:8px 0 0;color:#7A5600;background:#FFF6DF;border:1px solid #F3D48A;border-radius:10px;padding:8px 10px;font-size:12px">🤖 স্বয়ংক্রিয়ভাবে সরকারি পোর্টাল থেকে এসেছে। দপ্তর/সংস্থা ও রেফারেন্স পোর্টাল থেকে নেওয়া; টেন্ডার মূল্য ও বিস্তারিত শর্ত পোর্টালে দেখুন।</p>' : "") +
       '<div class="detail-grid">' +
-        '<div class="box"><small>এলাকা / দপ্তর</small><b>' + esc(loc) + "</b></div>" +
+        '<div class="box"><small>এলাকা</small><b>' + esc(loc) + "</b></div>" +
+        '<div class="box"><small>দপ্তর / সংস্থা</small><b>' + esc(t.org || "—") + "</b></div>" +
         '<div class="box"><small>রেফারেন্স নং</small><b>' + esc(t.refNo || "—") + "</b></div>" +
         '<div class="box"><small>প্রকাশ</small><b>' + esc(fmtDate(t.publishDate)) + "</b></div>" +
         '<div class="box"><small>জমা দেওয়ার শেষ</small><b>' + esc(fmtDate(t.closingDate)) + "</b></div>" +
@@ -696,10 +720,10 @@
     $("#sheet").innerHTML = '' +
       '<div class="sheet-head"><h2 id="mTitle">E solution.in সম্পর্কে</h2>' +
       '<button class="close" type="button" data-close aria-label="বন্ধ">✕</button></div>' +
-      '<p style="font-size:13.5px;color:#473930">E solution.in পশ্চিমবঙ্গের ২১ জেলার সরকারি টেন্ডার এক জায়গায় দেখায় — জেলা, ব্লক, পৌরসভা ও দপ্তর অনুযায়ী। উদ্দেশ্য — ঠিকাদার ও ব্যবসায়ীদের সময় বাঁচানো।</p>' +
+      '<p style="font-size:13.5px;color:#473930">E solution.in পশ্চিমবঙ্গের সব সক্রিয় সরকারি টেন্ডার এক জায়গায় দেখায় — জেলা, ব্লক, পৌরসভা ও দপ্তর অনুযায়ী। উদ্দেশ্য — ঠিকাদার ও ব্যবসায়ীদের সময় বাঁচানো।</p>' +
       '<div class="detail-grid">' +
-        '<div class="box"><small>কভারেজ</small><b>পশ্চিমবঙ্গের ২১ জেলা</b></div>' +
-        '<div class="box"><small>মুর্শিদাবাদ</small><b>২৬ ব্লক · ৭ পৌরসভা</b></div>' +
+        '<div class="box"><small>কভারেজ</small><b>পশ্চিমবঙ্গ (সব জেলা)</b></div>' +
+        '<div class="box"><small>টেন্ডার উৎস</small><b>সব সরকারি দপ্তর ও সংস্থা</b></div>' +
         '<div class="box"><small>তথ্যের উৎস</small><b>সরকারি পোর্টাল</b></div>' +
         '<div class="box"><small>ভাষা</small><b>বাংলা</b></div>' +
         '<div class="box"><small>সাপোর্ট ফোন</small><b>' + esc(phone) + "</b></div>" +
@@ -735,7 +759,7 @@
   function shareTender(id) {
     var t = findTender(id);
     if (!t) return;
-    var text = t.title + "\nশেষ তারিখ: " + fmtDate(t.closingDate) + "\n" + (t.sourceUrl || "https://wbtenders.gov.in/");
+    var text = t.title + "\nশেষ তারিখ: " + fmtDate(t.closingDate) + "\n" + (t.sourceUrl || "https://tenders.wb.gov.in/");
     if (navigator.share) {
       navigator.share({ title: "E solution.in — টেন্ডার", text: text }).catch(function () {});
     } else if (navigator.clipboard) {
@@ -784,6 +808,7 @@
       var prevCount = state.tenders.length;
       state.tenders = list.length ? list : demoFallback();
       state.tendersLoaded = true;
+      state.shown = PAGE_SIZE;
       renderStats();
       renderList();
       syncDemoBanner();
@@ -929,18 +954,18 @@
 
     $("#q").addEventListener("input", function (e) {
       state.q = e.target.value;
-      renderList();
+      resetList();
     });
     $("#typeFilters").addEventListener("click", function (e) {
       var b = e.target.closest("[data-type]");
       if (!b) return;
       state.type = b.getAttribute("data-type");
       $$("#typeFilters .chip").forEach(function (x) { x.classList.toggle("active", x === b); });
-      renderList();
+      resetList();
     });
     $("#locFilter").addEventListener("change", function (e) {
       state.loc = e.target.value;
-      renderList();
+      resetList();
     });
     var districtSel = $("#districtFilter");
     if (districtSel) {
@@ -950,14 +975,16 @@
           state.loc = "all";
           $("#locFilter").value = "all";
         }
-        renderList();
+        resetList();
       });
     }
     $("#sortBy").addEventListener("change", function (e) {
       state.sort = e.target.value;
-      renderList();
+      resetList();
     });
     $("#list").addEventListener("click", function (e) {
+      var more = e.target.closest("[data-load-more]");
+      if (more) { state.shown += PAGE_SIZE; renderList(); return; }
       var open = e.target.closest("[data-open]");
       if (open) { openDetail(open.getAttribute("data-open")); return; }
       var save = e.target.closest("[data-save]");
@@ -1010,7 +1037,7 @@
         if (nav === "info") { openInfo(); return; }
         $$(".bottomnav button").forEach(function (x) { x.classList.toggle("active", x === b); });
         state.savedOnly = nav === "saved";
-        renderList();
+        resetList();
         if (nav === "home") window.scrollTo({ top: 0, behavior: "smooth" });
         if (nav === "list" || nav === "saved") {
           var tb = $(".toolbar");
