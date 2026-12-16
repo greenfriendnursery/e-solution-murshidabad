@@ -249,7 +249,21 @@
   }
 
   function listTenders() {
-    return get("tenders?select=*&order=closing_date.asc,ref_no.asc,title.asc&limit=500");
+    /* Load every active tender in pages (PostgREST caps each response around 1000 rows). */
+    var PAGE = 1000;
+    var cols = "id,title,ref_no,org,type,location,district,category,value,publish_date,closing_date,opening_date,source_url,pdf_url,summary,auto,demo,added_at,extended";
+    var all = [];
+    var guard = 0;
+    function page(offset) {
+      guard++;
+      return get("tenders?select=" + cols + "&order=closing_date.asc,id.asc&limit=" + PAGE + "&offset=" + offset).then(function (rows) {
+        rows = rows || [];
+        if (!rows.length || guard > 200) return all;
+        for (var i = 0; i < rows.length; i++) all.push(rows[i]);
+        return page(offset + rows.length);
+      });
+    }
+    return page(0);
   }
 
   /* ---------- payment requests ---------- */
