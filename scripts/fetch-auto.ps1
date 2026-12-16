@@ -78,7 +78,7 @@ $districtOrder = @(
   "jhargram", "north-24-parganas", "paschim-bardhaman", "paschim-medinipur",
   "purba-bardhaman", "purba-medinipur", "purulia", "south-24-parganas",
   "uttar-dinajpur", "alipurduar", "bankura", "cooch-behar",
-  "dakshin-dinajpur", "darjeeling"
+  "dakshin-dinajpur", "darjeeling", "kalimpong"
 )
 
 $districtNames = @{
@@ -92,9 +92,9 @@ $districtNames = @{
   "jhargram"           = "jhargram"
   "north-24-parganas"  = "north 24 parganas|uttar 24 parganas|24 parganas north|24 parganas \(n\)|24 pgs \(n\)|24 pgs north"
   "paschim-bardhaman"  = "paschim bardhaman|west bardhaman|bardhaman paschim"
-  "paschim-medinipur"  = "paschim medinipur|west midnapore|west medinipur|medinipur paschim"
+  "paschim-medinipur"  = "paschim medinipur|paschim midnapore|west midnapore|west medinipur|medinipur paschim"
   "purba-bardhaman"    = "purba bardhaman|east bardhaman|bardhaman purba|bardhaman|burdwan"
-  "purba-medinipur"    = "purba medinipur|east midnapore|east medinipur|medinipur purba"
+  "purba-medinipur"    = "purba medinipur|purba midnapore|east midnapore|east medinipur|medinipur purba"
   "purulia"            = "purulia|puruliya"
   "south-24-parganas"  = "south 24 parganas|dakshin 24 parganas|24 parganas south|24 parganas \(s\)|24 pgs \(s\)|24 pgs south"
   "uttar-dinajpur"     = "uttar dinajpur|north dinajpur"
@@ -103,6 +103,7 @@ $districtNames = @{
   "cooch-behar"        = "cooch behar|coochbehar|cooch bihar"
   "dakshin-dinajpur"   = "dakshin dinajpur|south dinajpur"
   "darjeeling"         = "darjeeling"
+  "kalimpong"          = "kalimpong"
 }
 
 $districtCodes = @{
@@ -116,26 +117,27 @@ $districtCodes = @{
 
 $districtPlaces = @{
   "birbhum"            = "suri|bolpur|rampurhat|sainthia|saithia|dubrajpur|nalhati|mayureswar|rajnagar|khoyrasol|labpur|illambazar|nanoor|mahammad bazar|mohammad bazar"
-  "hooghly"            = "chinsurah|chunchura|chandannagar|serampore|sreerampur|tarakeswar|arambagh|goghat|pursurah|dhaniakhali|polba|balagarh|pandua|haripal|singur|chanditala|jangipara|uttarpara"
+  "hooghly"            = "chinsurah|chunchura|chandannagar|serampore|sreerampur|tarakeswar|arambagh|goghat|pursurah|dhaniakhali|polba|balagarh|pandua|haripal|singur|chanditala|jangipara|uttarpara|dankuni"
   "howrah"             = "bally|uluberia|amta|udaynara|udaynarayanpur|bagnan|shyampur|domjur|jagatballavpur|panchla|sankrail"
   "jalpaiguri"         = "dhupguri|maynaguri|malbazar|nagrakata|rajganj|matiali|kranti|lataguri"
   "jhargram"           = "binpur|jamboni|gopiballavpur|nayagram|belpahari"
   "malda"              = "english bazar|old malda|chanchal|harishchandrapur|ratua|gazole|kaliachak|habibpur|bamongola|manikchak"
   "murshidabad"        = "berhampore|behrampore|baharampur|kandi|jangipur|beldanga|domkal|domkol|lalgola|sagardighi|raghunathganj|jiaganj|azimganj|dhulian|khargram|burwan|nabagram|naoda|nowda|raninagar|suti|farakka|hariharpara|bhagawangola|bharatpur|samserganj|samsherganj|jalangi"
   "nadia"              = "krishnanagar|ranaghat|naldanga|santipur|tehatta|karimpur|chapra|nakashipara|haringhata|chakdah|kalyani"
-  "north-24-parganas"  = "barasat|barrackpore|barrackpur|bidhannagar|basirhat|bongaon|bangaon|habra|hashnabad|amdanga|deganga|swarupnagar|baduria|haroa|minakhan|sandeshkhali"
+  "north-24-parganas"  = "barasat|barrackpore|barrackpur|bidhannagar|basirhat|bongaon|bangaon|habra|hashnabad|amdanga|deganga|swarupnagar|baduria|haroa|minakhan|sandeshkhali|ashokenagar|ashoknagar|kalyangarh|panihati"
   "paschim-bardhaman"  = "asansol|durgapur|raniganj|jamuria|kulti|barabani|salanpur|pandabeswar|andal"
   "paschim-medinipur"  = "kharagpur|midnapore|medinipur|ghatal|salbani|keshpur|dantan|sabang|debra|pingla|narayangarh|mohanpur|keshiary|chandrakona|garhbeta|garbeta"
   "purba-bardhaman"    = "katwa|kalna|memari|jamalpur|monteswar|ausgram|bhatar|raina|khandaghosh|galsi"
   "purba-medinipur"    = "tamluk|haldia|contai|kanthi|egra|mecheda|panskura|mahishadal|nandigram|sutahata|ramnagar|bhagabanpur|moyna"
   "purulia"            = "manbazar|jhalda|bagmundi|balarampur|barabazar|hura|kashipur|neturia|puncha|raghunathpur|santuri|arsha|adra"
   "south-24-parganas"  = "diamond harbour|baruipur|canning|kakdwip|mathurapur|sonarpur|mandirbazar|magrahat|falta|namkhana|patharpratima|basanti|gosaba|joynagar|jaynagar|budgebudge"
-  "uttar-dinajpur"     = "raiganj|isampur|itahar|kaliaganj|hemtabad|chopra|goalpokhar|karandighi"
+  "uttar-dinajpur"     = "raiganj|isampur|itahar|kaliaganj|hemtabad|chopra|goalpokhar|karandighi|dalkhola"
   "alipurduar"         = "falakata|kalchini|kumargram|madarihat|birpara|hasimara"
   "bankura"            = "khatra|indus|indas|sonamukhi|patrasayer|kotulpur|joypur|saltora|mejia|ranibandh|simlapal|taldangra|barjora|chhatna|gangajalghati|hirbandh|sarenga"
   "cooch-behar"        = "dinhata|mathabhanga|mekliganj|sitai|sitalkuchi|tufanganj|halua"
   "dakshin-dinajpur"   = "balurghat|gangarampur|bansihari|harirampur|kumarganj|hili|tapan"
   "darjeeling"         = "siliguri|kurseong|mirik|bijonbari|bijanbari|kharibari|naxalbari|phansidewa|matigara|sukhia"
+  "kalimpong"          = "kalimpong|pedong|gorubathan|algarah"
 }
 
 $districtRules = @()
@@ -154,12 +156,14 @@ foreach ($id in $districtOrder) {
 function Get-DistrictId {
   param([string]$text)
   if ([string]::IsNullOrWhiteSpace($text)) { return $null }
+  # normalise hyphens / dashes so "North 24-Parganas", "Paschim-Bardhaman" etc. match
+  $text = $text -replace '[\u2010-\u2015-]', ' '
   # undivided Bardhaman: route industrial towns to Paschim, rest to Purba
   if ($text -match '(?i)paschim\s+bardhaman|west\s+bardhaman|\basansol\b|\bdurgapur\b|\braniganj\b|\bkulti\b|\bjamuria\b|\bandal\b|\bpandabeswar\b|\bbarabani\b|\bsalanpur\b') { return "paschim-bardhaman" }
   if ($text -match '(?i)purba\s+bardhaman|east\s+bardhaman') { return "purba-bardhaman" }
   # undivided Medinipur: explicit Purba / Paschim name wins over generic town names
-  if ($text -match '(?i)paschim\s+medinipur|west\s+medinipur|west\s+midnapore') { return "paschim-medinipur" }
-  if ($text -match '(?i)purba\s+medinipur|east\s+medinipur|east\s+midnapore') { return "purba-medinipur" }
+  if ($text -match '(?i)paschim\s+medinipur|paschim\s+midnapore|west\s+medinipur|west\s+midnapore') { return "paschim-medinipur" }
+  if ($text -match '(?i)purba\s+medinipur|purba\s+midnapore|east\s+medinipur|east\s+midnapore') { return "purba-medinipur" }
   $bestId = $null
   $bestScore = 0
   foreach ($rule in $districtRules) {
@@ -212,7 +216,17 @@ if (Test-Path -LiteralPath $autoPath) {
 
 $byId = @{}
 foreach ($item in $existing) {
-  if ($item.id) { $byId[[string]$item.id] = $item }
+  if ($item.id) {
+    # re-run district detection for rows pulled from the store (fixes older rows
+    # and keeps the mapping consistent when rules improve)
+    if ($item.auto -and ($item.org -or $item.title)) {
+      $d2 = Get-DistrictId ([string]$item.org + " " + [string]$item.title + " " + [string]$item.refNo)
+      if ([string]::IsNullOrWhiteSpace($d2)) { $d2 = "" }
+      $item.district = $d2
+      $item.location = $d2
+    }
+    $byId[[string]$item.id] = $item
+  }
 }
 $existingCount = $byId.Count
 
