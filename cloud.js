@@ -249,21 +249,25 @@
   }
 
   function listTenders() {
-    /* Load every active tender in pages (PostgREST caps each response around 1000 rows). */
+    /* Load every active tender in pages (PostgREST caps each response around 1000 rows).
+       Uses keyset pagination on the primary key (id > last id), which stays stable
+       even while the background collector is inserting or pruning rows. */
     var PAGE = 1000;
     var cols = "id,title,ref_no,org,type,location,district,category,value,publish_date,closing_date,opening_date,source_url,pdf_url,summary,auto,demo,added_at,extended";
     var all = [];
     var guard = 0;
-    function page(offset) {
+    function page(lastId) {
       guard++;
-      return get("tenders?select=" + cols + "&order=closing_date.asc,id.asc&limit=" + PAGE + "&offset=" + offset).then(function (rows) {
+      var path = "tenders?select=" + cols + "&order=id.asc&limit=" + PAGE;
+      if (lastId) path += "&id=gt." + encodeURIComponent(lastId);
+      return get(path).then(function (rows) {
         rows = rows || [];
-        if (!rows.length || guard > 200) return all;
+        if (!rows.length || guard > 150) return all;
         for (var i = 0; i < rows.length; i++) all.push(rows[i]);
-        return page(offset + rows.length);
+        return page(rows[rows.length - 1].id);
       });
     }
-    return page(0);
+    return page("");
   }
 
   /* ---------- payment requests ---------- */
