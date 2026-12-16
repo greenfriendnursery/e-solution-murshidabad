@@ -1,9 +1,10 @@
-# E solution - auto tender collector (all 21 districts of West Bengal)
-# Runs from GitHub Actions / Windows Task Scheduler. No captcha, no login.
-# Reads the public "latest tenders" feed of the WB eProcurement portals,
-# keeps every tender whose title/ref matches a district, block, municipality
-# or portal code, and merges it into auto-tenders.json.
-# Also applies corrigendums (date extensions) to tenders we already have.
+# E solution.in - auto tender collector (ALL active tenders of West Bengal)
+# Runs from the local runner (Windows Task Scheduler / run-local.ps1) or manually.
+# No captcha, no login. Uses the portal's public organisation-wise active tender
+# list: POST /nggepnic_home_service/home/front-end-latest-active-tenders-orgwise
+# together with the public active organisation dropdown.
+# Stores every active tender statewide (all districts, all organisations) and
+# writes the merged list to the store file.
 # NOTE: keep this file ASCII-only (Windows PowerShell 5.1 reads it as ANSI).
 
 param(
@@ -18,16 +19,60 @@ $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $autoPath = $StorePath
 if ([string]::IsNullOrWhiteSpace($autoPath)) { $autoPath = Join-Path $root "auto-tenders.json" }
 
-$UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36"
+$UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.7977.167 Safari/537.36"
+$BASE = "https://tenders.wb.gov.in"
+$SVC = $BASE + "/nggepnic_home_service"
+$PAGE_SIZE = 50
+$MAX_ORG_ATTEMPTS = 3
 
-$sources = @(
-  @{ name = "wbtenders"; base = "https://wbtenders.gov.in"; home = "https://wbtenders.gov.in/" },
-  @{ name = "newportal"; base = "https://tenders.wb.gov.in"; home = "https://tenders.wb.gov.in/nggepnic/" }
-)
+# ---------- HTTP client (portal rejects some raw/curl JSON posts; .NET works) ----------
+Add-Type -AssemblyName System.Net.Http
+$script:handler = $null
+$script:client = $null
+
+function Connect-Portal {
+  if ($script:client) { try { $script:client.Dispose() } catch { } }
+  $script:handler = New-Object System.Net.Http.HttpClientHandler
+  $script:handler.CookieContainer = New-Object System.Net.CookieContainer
+  $script:handler.AutomaticDecompression = ([System.Net.DecompressionMethods]::GZip -bor [System.Net.DecompressionMethods]::Deflate)
+  $script:client = New-Object System.Net.Http.HttpClient($script:handler)
+  $script:client.Timeout = [TimeSpan]::FromSeconds(45)
+  $script:client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", $UA) | Out-Null
+  $script:client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json, text/plain, */*") | Out-Null
+  $script:client.DefaultRequestHeaders.TryAddWithoutValidation("Accept-Language", "en-US") | Out-Null
+  $script:client.DefaultRequestHeaders.TryAddWithoutValidation("Referer", ($BASE + "/")) | Out-Null
+  $script:client.DefaultRequestHeaders.TryAddWithoutValidation("Origin", $BASE) | Out-Null
+  $null = $script:client.GetAsync($BASE + "/nggepnic/").Result
+  $tok = $script:client.GetAsync($SVC + "/home/getToken").Result
+  $null = $tok.Content.ReadAsByteArrayAsync().Result
+}
+
+function Post-PortalJson {
+  param([string]$Path, [string]$Body, [int]$Attempts = 3)
+  $lastErr = ""
+  for ($a = 1; $a -le $Attempts; $a++) {
+    try {
+      $req = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, ($SVC + $Path))
+      $req.Content = New-Object System.Net.Http.StringContent($Body, [System.Text.Encoding]::UTF8, "application/json")
+      $resp = $script:client.SendAsync($req).Result
+      $status = [int]$resp.StatusCode
+      $bytes = $resp.Content.ReadAsByteArrayAsync().Result
+      $text = [System.Text.Encoding]::UTF8.GetString($bytes)
+      if ($status -eq 200) { return $text }
+      $lastErr = "HTTP " + $status + " " + ($text -replace '\s+', ' ')
+      if ($lastErr.Length -gt 160) { $lastErr = $lastErr.Substring(0, 160) }
+      if ($status -eq 400) { break }
+    } catch {
+      $lastErr = $_.Exception.Message
+    }
+    Start-Sleep -Milliseconds (700 * $a)
+    if ($a -ge 2) { try { Connect-Portal } catch { } }
+  }
+  throw ("portal request failed (" + $Path + "): " + $lastErr)
+}
 
 # ---------- district detection ----------
-# weight 10 = the district's own name, 5 = portal short code, 1 = block / municipality.
-# The longest match wins, so "paschim medinipur" beats a stray "medinipur".
+# weight 10 = the district's own name, 5 = portal short code, 1 = block / town.
 $districtOrder = @(
   "murshidabad", "malda", "nadia", "birbhum", "hooghly", "howrah", "jalpaiguri",
   "jhargram", "north-24-parganas", "paschim-bardhaman", "paschim-medinipur",
@@ -38,20 +83,20 @@ $districtOrder = @(
 
 $districtNames = @{
   "murshidabad"        = "murshidabad"
-  "malda"              = "malda|malda district"
+  "malda"              = "malda|maldah"
   "nadia"              = "nadia"
   "birbhum"            = "birbhum"
   "hooghly"            = "hooghly|hugli"
   "howrah"             = "howrah"
   "jalpaiguri"         = "jalpaiguri"
-  "jhargram"           = "jhargram|jhargram district"
-  "north-24-parganas"  = "north 24 parganas|uttar 24 parganas|24 parganas north"
-  "paschim-bardhaman"  = "paschim bardhaman|west bardhaman"
-  "paschim-medinipur"  = "paschim medinipur|west midnapore|west medinipur"
-  "purba-bardhaman"    = "purba bardhaman|east bardhaman"
-  "purba-medinipur"    = "purba medinipur|east midnapore|east medinipur"
+  "jhargram"           = "jhargram"
+  "north-24-parganas"  = "north 24 parganas|uttar 24 parganas|24 parganas north|24 parganas \(n\)|24 pgs \(n\)|24 pgs north"
+  "paschim-bardhaman"  = "paschim bardhaman|west bardhaman|bardhaman paschim"
+  "paschim-medinipur"  = "paschim medinipur|west midnapore|west medinipur|medinipur paschim"
+  "purba-bardhaman"    = "purba bardhaman|east bardhaman|bardhaman purba|bardhaman|burdwan"
+  "purba-medinipur"    = "purba medinipur|east midnapore|east medinipur|medinipur purba"
   "purulia"            = "purulia|puruliya"
-  "south-24-parganas"  = "south 24 parganas|dakshin 24 parganas|24 parganas south"
+  "south-24-parganas"  = "south 24 parganas|dakshin 24 parganas|24 parganas south|24 parganas \(s\)|24 pgs \(s\)|24 pgs south"
   "uttar-dinajpur"     = "uttar dinajpur|north dinajpur"
   "alipurduar"         = "alipurduar|alipur duar"
   "bankura"            = "bankura"
@@ -79,9 +124,9 @@ $districtPlaces = @{
   "murshidabad"        = "berhampore|behrampore|baharampur|kandi|jangipur|beldanga|domkal|domkol|lalgola|sagardighi|raghunathganj|jiaganj|azimganj|dhulian|khargram|burwan|nabagram|naoda|nowda|raninagar|suti|farakka|hariharpara|bhagawangola|bharatpur|samserganj|samsherganj|jalangi"
   "nadia"              = "krishnanagar|ranaghat|naldanga|santipur|tehatta|karimpur|chapra|nakashipara|haringhata|chakdah|kalyani"
   "north-24-parganas"  = "barasat|barrackpore|barrackpur|bidhannagar|basirhat|bongaon|bangaon|habra|hashnabad|amdanga|deganga|swarupnagar|baduria|haroa|minakhan|sandeshkhali"
-  "paschim-bardhaman"  = "asansol|durgapur|raniganj|jamuria|kulti|barabani|salanpur|pandabeswar|faridpur"
+  "paschim-bardhaman"  = "asansol|durgapur|raniganj|jamuria|kulti|barabani|salanpur|pandabeswar|andal"
   "paschim-medinipur"  = "kharagpur|midnapore|medinipur|ghatal|salbani|keshpur|dantan|sabang|debra|pingla|narayangarh|mohanpur|keshiary|chandrakona|garhbeta|garbeta"
-  "purba-bardhaman"    = "bardhaman|burdwan|katwa|kalna|memari|jamalpur|monteswar|ausgram|bhatar|raina|khandaghosh|galsi"
+  "purba-bardhaman"    = "katwa|kalna|memari|jamalpur|monteswar|ausgram|bhatar|raina|khandaghosh|galsi"
   "purba-medinipur"    = "tamluk|haldia|contai|kanthi|egra|mecheda|panskura|mahishadal|nandigram|sutahata|ramnagar|bhagabanpur|moyna"
   "purulia"            = "manbazar|jhalda|bagmundi|balarampur|barabazar|hura|kashipur|neturia|puncha|raghunathpur|santuri|arsha|adra"
   "south-24-parganas"  = "diamond harbour|baruipur|canning|kakdwip|mathurapur|sonarpur|mandirbazar|magrahat|falta|namkhana|patharpratima|basanti|gosaba|joynagar|jaynagar|budgebudge"
@@ -109,6 +154,12 @@ foreach ($id in $districtOrder) {
 function Get-DistrictId {
   param([string]$text)
   if ([string]::IsNullOrWhiteSpace($text)) { return $null }
+  # undivided Bardhaman: route industrial towns to Paschim, rest to Purba
+  if ($text -match '(?i)paschim\s+bardhaman|west\s+bardhaman|\basansol\b|\bdurgapur\b|\braniganj\b|\bkulti\b|\bjamuria\b|\bandal\b|\bpandabeswar\b|\bbarabani\b|\bsalanpur\b') { return "paschim-bardhaman" }
+  if ($text -match '(?i)purba\s+bardhaman|east\s+bardhaman') { return "purba-bardhaman" }
+  # undivided Medinipur: explicit Purba / Paschim name wins over generic town names
+  if ($text -match '(?i)paschim\s+medinipur|west\s+medinipur|west\s+midnapore') { return "paschim-medinipur" }
+  if ($text -match '(?i)purba\s+medinipur|east\s+medinipur|east\s+midnapore') { return "purba-medinipur" }
   $bestId = $null
   $bestScore = 0
   foreach ($rule in $districtRules) {
@@ -121,84 +172,30 @@ function Get-DistrictId {
 }
 
 function Get-Category {
-  param([string]$title, [string]$ref)
-  $text = "$title $ref"
-  if ($text -match '(?i)municipality|municipal|pourasabha') { return "municipality" }
+  param([string]$orgDept, [string]$title, [string]$ref)
+  $text = "$orgDept $title $ref"
+  if ($text -match '(?i)municipality|municipal corporation|municipal council|pourasabha|\bWBMAD\b') { return "municipality" }
   if ($ref -match '(?i)WBMAD|MUNICIPAL|POURASABHA') { return "municipality" }
-  if ($text -match '(?i)panchayat|panchayet|panchyat|\bgp\b|\bps\b|block') { return "block" }
-  if ($ref -match 'ZP|ZILLA|PANCHAYAT|\bGP\b|\bPS\b') { return "block" }
+  if ($text -match '(?i)panchayat|panchayet|panchyat|\bzilla parishad\b|\bgram panchayat\b|\bBDO\b|\bGP\b|\bPS\b|\bblock\b') { return "block" }
+  if ($ref -match '(?i)\bZP\b|ZILLA|PANCHAYAT|\bGP\b|\bPS\b') { return "block" }
   return "department"
 }
 
-if ($env:ES_TEST_ALL -eq "1") {
-  $districtRules = @(@{ id = "murshidabad"; w = 10; pat = "." })
-}
+# ---------- date parsing ----------
+$dateFormats = [string[]]@(
+  "dd-MMM-yyyy hh:mm tt", "d-MMM-yyyy hh:mm tt", "dd-MMM-yyyy h:mm tt", "d-MMM-yyyy h:mm tt",
+  "dd-MM-yyyy hh:mm tt", "dd-MM-yyyy h:mm tt", "dd-MM-yyyy HH:mm", "dd-MMM-yyyy HH:mm"
+)
+$inv = [System.Globalization.CultureInfo]::InvariantCulture
 
 function ConvertFrom-PortalDate {
   param([string]$s)
   if ([string]::IsNullOrWhiteSpace($s)) { return $null }
-  $formats = @("dd-MMM-yyyy hh:mm tt", "dd-MM-yyyy hh:mm tt", "dd-MMM-yyyy HH:mm", "dd-MM-yyyy HH:mm")
-  foreach ($f in $formats) {
-    try {
-      return [datetime]::ParseExact($s.Trim(), $f, [System.Globalization.CultureInfo]::InvariantCulture)
-    } catch { }
-  }
+  $v = $s.Trim()
+  $dt = [datetime]::MinValue
+  if ([datetime]::TryParseExact($v, $dateFormats, $inv, [System.Globalization.DateTimeStyles]::None, [ref]$dt)) { return $dt }
+  if ([datetime]::TryParse($v, $inv, [System.Globalization.DateTimeStyles]::None, [ref]$dt)) { return $dt }
   return $null
-}
-
-function Get-Feed {
-  param([string]$Base, [string]$HomeUrl)
-  # curl.exe is used on purpose: the portal rejects .NET's default POST headers.
-  $stamp = [guid]::NewGuid().ToString("N")
-  $jar = Join-Path $env:TEMP ("es-cookie-" + $stamp + ".txt")
-  $outFile = Join-Path $env:TEMP ("es-feed-" + $stamp + ".json")
-  try {
-    $null = & curl.exe -s -c $jar -b $jar -o NUL --max-time 25 $HomeUrl
-    $null = & curl.exe -s -c $jar -b $jar -o NUL --max-time 25 "$Base/nggepnic_home_service/home/getToken"
-    $code = [string](& curl.exe -s -c $jar -b $jar -X POST `
-      -H "Content-Type: application/x-www-form-urlencoded" `
-      -H "Accept: application/json, text/plain, */*" `
-      -H "Referer: $HomeUrl" `
-      -H "Origin: $Base" `
-      --data "1" -o $outFile -w "%{http_code}" --max-time 25 `
-      "$Base/nggepnic_home_service/home/get-home-page-active-tenders")
-    $raw = ""
-    if (Test-Path -LiteralPath $outFile) { $raw = Get-Content -LiteralPath $outFile -Raw }
-    if ($code -ne "200") { throw ("HTTP " + $code + " for " + $Base) }
-    $json = $raw | ConvertFrom-Json
-    $tenders = @()
-    $corr = @()
-    if ($null -ne $json.latestTenders) { $tenders = @($json.latestTenders.latestTendersList) }
-    if ($null -ne $json.latestCorregendum) { $corr = @($json.latestCorregendum.latestCorregendumList) }
-    return @{ tenders = $tenders; corrigendums = $corr }
-  } finally {
-    Remove-Item -LiteralPath $jar -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
-  }
-}
-
-function Get-FeedWithRetry {
-  param([string]$Base, [string]$HomeUrl, [int]$Attempts = 2)
-  $last = $null
-  for ($i = 1; $i -le $Attempts; $i++) {
-    try { return Get-Feed -Base $Base -HomeUrl $HomeUrl }
-    catch {
-      $last = $_
-      Write-Output ("  retry " + $i + "/" + $Attempts + " for " + $Base)
-      Start-Sleep -Seconds (3 * $i)
-    }
-  }
-  # one short diagnostic line so failed runs explain themselves in the Actions log
-  try {
-    $diag = & curl.exe -s -o NUL -w "connect=%{http_code} dns=%{time_namelookup}s connect=%{time_connect}s tls=%{time_appconnect}s total=%{time_total}s" --max-time 15 $HomeUrl 2>&1
-    Write-Output ("  diag " + $Base + ": " + [string]$diag)
-  } catch { }
-  throw $last
-}
-
-function Get-Key {
-  param($t)
-  return "ref:" + (([string]$t.referenceNo).ToUpperInvariant() -replace '[^A-Z0-9]', '') + "|" + (([string]$t.tenderTitle).ToUpperInvariant() -replace '[^A-Z0-9]', '')
 }
 
 # ---------- load existing ----------
@@ -214,154 +211,186 @@ if (Test-Path -LiteralPath $autoPath) {
 }
 
 $byId = @{}
-$byKey = @{}
-$byRef = @{}
 foreach ($item in $existing) {
   if ($item.id) { $byId[[string]$item.id] = $item }
-  $k = Get-Key $item
-  if ($k) { $byKey[$k] = $item }
-  $rk = ([string]$item.refNo).ToUpperInvariant() -replace '[^A-Z0-9]', ''
-  if ($rk) {
-    if (-not $byRef.ContainsKey($rk)) { $byRef[$rk] = @() }
-    $byRef[$rk] += $item
-  }
 }
+$existingCount = $byId.Count
 
-$added = 0
-$dups = 0
-$newItems = @()
-$extended = 0
+# ---------- connect and get organisation list ----------
+Connect-Portal
+$orgText = Post-PortalJson -Path "/activesearch/get-org-list-active" -Body "{}"
+if ([string]::IsNullOrWhiteSpace($orgText)) { throw "portal returned empty organisation list" }
+$orgJson = $orgText | ConvertFrom-Json
+$orgs = @()
+foreach ($o in @($orgJson.dropdownList)) { if ($o -and $o.stringValue) { $orgs += [string]$o.stringValue } }
+if ($orgs.Count -eq 0) { throw "portal organisation list is empty" }
+Write-Output ("organisations=" + $orgs.Count)
+
+$today = (Get-Date).ToString("yyyy-MM-dd")
+$summaryText = "Collected automatically from the official WB eProcurement portal. Open the portal for full details."
+$sourceUrl = $BASE + "/"
+
+$fetchedItems = 0
+$newCount = 0
+$updatedCount = 0
+$failedOrgs = 0
+$seen = @{}
+$newItems = New-Object System.Collections.ArrayList
 $districtHits = @{}
+$orgsWithData = 0
+$orgIndex = 0
 
-foreach ($src in $sources) {
-  $feed = $null
+foreach ($org in $orgs) {
+  $orgIndex++
+  $count = 0
+  $collectedForOrg = 0
+  $offset = 0
+  $failed = $false
   try {
-    $feed = Get-FeedWithRetry -Base $src.base -HomeUrl $src.home
-  } catch {
-    Write-Output ("SOURCE FAILED " + $src.name + ": " + $_.Exception.Message)
-    continue
-  }
+    $firstBody = '{"limit":"' + $PAGE_SIZE + '","offset":0,"isCountRequest":true,"org":' + (ConvertTo-Json -InputObject $org -Compress) + '}'
+    $text = Post-PortalJson -Path "/home/front-end-latest-active-tenders-orgwise" -Body $firstBody -Attempts $MAX_ORG_ATTEMPTS
+    if (-not [string]::IsNullOrWhiteSpace($text)) {
+      $page = $text | ConvertFrom-Json
+      if ($null -ne $page.tendersCount) { $count = [int]$page.tendersCount }
+      $items = @($page.frontEndLatestActiveTendersList)
+      if ($count -gt 0) { $orgsWithData++ }
+      $more = $true
+      while ($more) {
+        if ($items.Count -gt 0) {
+          foreach ($t in $items) {
+            if ($null -eq $t) { continue }
+            $wid = [string]$t.workItemId
+            if ([string]::IsNullOrWhiteSpace($wid)) { $wid = [string]$t.tenderId }
+            $title = [string]$t.tenderTitle
+            $ref = [string]$t.tenderRefNo
+            if ([string]::IsNullOrWhiteSpace($wid)) { continue }
+            if ([string]::IsNullOrWhiteSpace($title) -and [string]::IsNullOrWhiteSpace($ref)) { continue }
+            $itemId = "auto-wb-" + $wid
+            if ($seen.ContainsKey($itemId)) { continue }
+            $seen[$itemId] = $true
 
-  Write-Output ("SOURCE " + $src.name + " tenders=" + $feed.tenders.Count + " corrigendums=" + $feed.corrigendums.Count)
+            $closing = ConvertFrom-PortalDate ([string]$t.closingDate)
+            if ($null -eq $closing) { continue }
+            $opening = ConvertFrom-PortalDate ([string]$t.openingDate)
+            $publish = ConvertFrom-PortalDate ([string]$t.publishDate)
+            $orgDept = [string]$t.orgDept
 
-  foreach ($t in $feed.tenders) {
-    $title = [string]$t.tenderTitle
-    $ref = [string]$t.referenceNo
-    if ([string]::IsNullOrWhiteSpace($title) -and [string]::IsNullOrWhiteSpace($ref)) { continue }
+            if ([string]::IsNullOrWhiteSpace($title)) { $title = $ref }
+            $district = Get-DistrictId ($orgDept + " " + $title + " " + $ref)
+            if ([string]::IsNullOrWhiteSpace($district)) { $district = "" }
 
-    $district = Get-DistrictId ("$title $ref")
-    if ([string]::IsNullOrWhiteSpace($district)) { continue }
+            $old = $byId[$itemId]
+            $addedAt = $today
+            $wasExtended = $false
+            $isNew = $true
+            if ($null -ne $old) {
+              $isNew = $false
+              if ($old.addedAt) { $addedAt = [string]$old.addedAt }
+              if ($old.extended) { $wasExtended = $true }
+            }
 
-    $closing = ConvertFrom-PortalDate ([string]$t.closingDate)
-    if ($null -eq $closing) { continue }
-    if ($closing -lt (Get-Date).AddDays(-2)) { continue }
+            $item = [ordered]@{
+              id          = $itemId
+              title       = $title
+              refNo       = $ref
+              org         = $orgDept
+              type        = Get-Category $orgDept $title $ref
+              location    = $district
+              district    = $district
+              category    = ""
+              value       = $null
+              publishDate = ""
+              closingDate = $closing.ToString("yyyy-MM-ddTHH:mm")
+              openingDate = ""
+              sourceUrl   = $sourceUrl
+              pdfUrl      = ""
+              summary     = $summaryText
+              addedAt     = $addedAt
+              auto        = $true
+              demo        = $false
+              extended    = $wasExtended
+            }
+            if ($null -ne $opening) { $item.openingDate = $opening.ToString("yyyy-MM-ddTHH:mm") }
+            if ($null -ne $publish) { $item.publishDate = $publish.ToString("yyyy-MM-ddTHH:mm") }
 
-    $key = Get-Key $t
-    $normRef = $ref.ToUpperInvariant() -replace '[^A-Z0-9]', ''
-    $itemId = "auto-" + $src.name + "-" + ([string]$t.id)
-    if ($byId.ContainsKey($itemId) -or $byKey.ContainsKey($key)) { $dups++; continue }
-
-    $opening = ConvertFrom-PortalDate ([string]$t.BidOpeningDate)
-
-    $item = [ordered]@{
-      id          = $itemId
-      title       = $title
-      refNo       = $ref
-      org         = ""
-      type        = Get-Category $title $ref
-      location    = $district
-      district    = $district
-      category    = ""
-      value       = $null
-      publishDate = $null
-      closingDate = $closing.ToString("yyyy-MM-ddTHH:mm")
-      openingDate = ""
-      sourceUrl   = $src.base + "/"
-      pdfUrl      = ""
-      summary     = "Collected automatically from the official WB eProcurement portal. Open the portal for full details."
-      addedAt     = (Get-Date).ToString("yyyy-MM-dd")
-      auto        = $true
-      demo        = $false
-    }
-    if ($null -ne $opening) { $item.openingDate = $opening.ToString("yyyy-MM-ddTHH:mm") }
-
-    $byId[$itemId] = $item
-    $byKey[$key] = $item
-    if ($normRef) {
-      if (-not $byRef.ContainsKey($normRef)) { $byRef[$normRef] = @() }
-      $byRef[$normRef] += $item
-    }
-    $added++
-    $newItems += $item
-    if ($districtHits.ContainsKey($district)) { $districtHits[$district]++ } else { $districtHits[$district] = 1 }
-  }
-
-  # corrigendums: only update tenders we already track (date extensions)
-  foreach ($c in $feed.corrigendums) {
-    $cRef = [string]$c.referenceNo
-    if ([string]::IsNullOrWhiteSpace($cRef)) { continue }
-    $norm = ($cRef.ToUpperInvariant() -replace '[^A-Z0-9]', '')
-
-    $targets = @()
-    if ($byRef.ContainsKey($norm)) { $targets = @($byRef[$norm]) }
-    if (-not $targets.Count) {
-      foreach ($k in @($byRef.Keys)) {
-        if ($k.Length -ge 8 -and $norm.StartsWith($k)) { $targets = @($byRef[$k]); break }
+            $byId[$itemId] = $item
+            $fetchedItems++
+            $collectedForOrg++
+            if ($isNew) {
+              $newCount++
+              [void]$newItems.Add($item)
+            } else {
+              $updatedCount++
+            }
+            if ($district) {
+              if ($districtHits.ContainsKey($district)) { $districtHits[$district]++ } else { $districtHits[$district] = 1 }
+            }
+          }
+        }
+        $offset += $items.Count
+        if ($items.Count -lt $PAGE_SIZE -or $offset -ge $count) { $more = $false; break }
+        $nextBody = '{"limit":"' + $PAGE_SIZE + '","offset":' + $offset + ',"isCountRequest":false,"org":' + (ConvertTo-Json -InputObject $org -Compress) + '}'
+        $text = Post-PortalJson -Path "/home/front-end-latest-active-tenders-orgwise" -Body $nextBody -Attempts $MAX_ORG_ATTEMPTS
+        if ([string]::IsNullOrWhiteSpace($text)) { $more = $false; break }
+        $page = $text | ConvertFrom-Json
+        $items = @($page.frontEndLatestActiveTendersList)
+        if ($items.Count -eq 0) { $more = $false }
+        Start-Sleep -Milliseconds 40
       }
     }
-    if (-not $targets.Count) { continue }
-
-    $newClose = ConvertFrom-PortalDate ([string]$c.closingDate)
-    if ($null -eq $newClose) { continue }
-    $newOpen = ConvertFrom-PortalDate ([string]$c.BidOpeningDate)
-
-    foreach ($target in $targets) {
-      $oldClose = $null
-      try { $oldClose = [datetime]::ParseExact([string]$target.closingDate, "yyyy-MM-ddTHH:mm", [System.Globalization.CultureInfo]::InvariantCulture) } catch { }
-      if ($null -ne $oldClose -and $newClose -le $oldClose) { continue }
-
-      $target.closingDate = $newClose.ToString("yyyy-MM-ddTHH:mm")
-      if ($null -ne $newOpen) { $target.openingDate = $newOpen.ToString("yyyy-MM-ddTHH:mm") }
-      $target.extended = $true
-      $byId[[string]$target.id] = $target
-      $extended++
-    }
+  } catch {
+    $failed = $true
+    $failedOrgs++
+    Write-Output ("org FAILED: " + $org + " :: " + ($_.Exception.Message -replace '\s+', ' '))
   }
+  if ($count -gt 0 -and $collectedForOrg -gt 0) {
+    Write-Output ("org " + $collectedForOrg + "/" + $count + " " + $org)
+  }
+  if ($orgIndex % 50 -eq 0) { Write-Output ("progress " + $orgIndex + "/" + $orgs.Count + " fetched=" + $fetchedItems) }
+  Start-Sleep -Milliseconds 30
 }
 
 # ---------- prune old ----------
-$cutoff = (Get-Date).AddDays(-10)
-$all = @()
+$cutoff = (Get-Date).AddDays(-1)
+$allList = New-Object System.Collections.ArrayList
 foreach ($v in $byId.Values) {
   if (-not $v.closingDate) { continue }
-  try {
-    $d = [datetime]::ParseExact([string]$v.closingDate, "yyyy-MM-ddTHH:mm", [System.Globalization.CultureInfo]::InvariantCulture)
-    if ($d -gt $cutoff) { $all += $v }
-  } catch { }
+  $d = [datetime]::MinValue
+  if ([datetime]::TryParseExact([string]$v.closingDate, "yyyy-MM-ddTHH:mm", $inv, [System.Globalization.DateTimeStyles]::None, [ref]$d)) {
+    if ($d -gt $cutoff) { [void]$allList.Add($v) }
+  } else {
+    $dto = [datetimeoffset]::MinValue
+    if ([datetimeoffset]::TryParse([string]$v.closingDate, $inv, [System.Globalization.DateTimeStyles]::None, [ref]$dto)) {
+      if ($dto.UtcDateTime -gt (Get-Date).ToUniversalTime().AddDays(-1)) { [void]$allList.Add($v) }
+    }
+  }
 }
-$all = @($all | Sort-Object -Property closingDate, refNo, title | Select-Object -First 500)
-
-$outJson = ConvertTo-Json -InputObject $all -Depth 6 -Compress
-if ($all.Count -eq 0 -or [string]::IsNullOrWhiteSpace($outJson)) { $outJson = "[]" }
+$all = @($allList | Sort-Object -Property closingDate, refNo, title | Select-Object -First 60000)
 
 $utf8 = New-Object System.Text.UTF8Encoding($false)
+$outJson = "[]"
+if ($all.Count -gt 0) { $outJson = ConvertTo-Json -InputObject $all -Depth 6 -Compress }
+if ([string]::IsNullOrWhiteSpace($outJson)) { $outJson = "[]" }
 $autoDir = Split-Path -Parent $autoPath
 if ($autoDir -and -not (Test-Path -LiteralPath $autoDir)) { New-Item -ItemType Directory -Force -Path $autoDir | Out-Null }
 [System.IO.File]::WriteAllText($autoPath, $outJson, $utf8)
 
-# tenders found for the first time in this run (for alerts / digest)
+# tenders found for the first time in this run
 $newPath = $NewPath
 if ([string]::IsNullOrWhiteSpace($newPath)) { $newPath = Join-Path $root "scripts\new-tenders.json" }
 $newDir = Split-Path -Parent $newPath
 if ($newDir -and -not (Test-Path -LiteralPath $newDir)) { New-Item -ItemType Directory -Force -Path $newDir | Out-Null }
-$newJson = ConvertTo-Json -InputObject @($newItems) -Depth 6 -Compress
-if ($newItems.Count -eq 0 -or [string]::IsNullOrWhiteSpace($newJson)) { $newJson = "[]" }
+$newJson = "[]"
+if ($newItems.Count -gt 0) { $newJson = ConvertTo-Json -InputObject @($newItems) -Depth 6 -Compress }
+if ([string]::IsNullOrWhiteSpace($newJson)) { $newJson = "[]" }
 [System.IO.File]::WriteAllText($newPath, $newJson, $utf8)
 
-$districtSummary = ($districtHits.GetEnumerator() | Sort-Object Name | ForEach-Object { $_.Key + ":" + $_.Value }) -join " "
-Write-Output ("added=" + $added + " dup=" + $dups + " extended=" + $extended + " total=" + $all.Count)
-if ($districtSummary) { Write-Output ("districts " + $districtSummary) }
+if ($script:client) { try { $script:client.Dispose() } catch { } }
 
-# GitHub's pwsh wrapper exits with $LASTEXITCODE, and curl returns non-zero on
-# timeouts. A portal being down must not fail the job, so reset it here.
+$districtSummary = ($districtHits.GetEnumerator() | Sort-Object Name | ForEach-Object { $_.Key + ":" + $_.Value }) -join " "
+Write-Output ("orgs=" + $orgs.Count + " orgs_with_data=" + $orgsWithData + " failed_orgs=" + $failedOrgs)
+Write-Output ("fetched=" + $fetchedItems + " added=" + $newCount + " updated=" + $updatedCount + " existing=" + $existingCount + " total=" + $all.Count)
+if ($districtSummary) { Write-Output ("districts " + $districtSummary) }
+Write-Output ("unassigned=" + @($all | Where-Object { -not $_.district }).Count)
+
 $global:LASTEXITCODE = 0
