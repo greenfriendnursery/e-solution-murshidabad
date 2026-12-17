@@ -9,7 +9,8 @@
 
 param(
   [string]$StorePath = "",
-  [string]$NewPath = ""
+  [string]$NewPath = "",
+  [string]$ValueCachePath = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -326,6 +327,10 @@ foreach ($org in $orgs) {
             }
             if ($null -ne $opening) { $item.openingDate = $opening.ToString("yyyy-MM-ddTHH:mm") }
             if ($null -ne $publish) { $item.publishDate = $publish.ToString("yyyy-MM-ddTHH:mm") }
+            if ($null -ne $old -and $null -ne $old.value -and [string]$old.value -ne "") {
+              $oldNum = 0.0
+              if ([double]::TryParse([string]$old.value, [System.Globalization.NumberStyles]::Float, $inv, [ref]$oldNum)) { $item.value = $oldNum }
+            }
 
             $byId[$itemId] = $item
             $fetchedItems++
@@ -380,6 +385,160 @@ foreach ($v in $byId.Values) {
   }
 }
 $all = @($allList | Sort-Object -Property closingDate, refNo, title | Select-Object -First 60000)
+
+# ---------- fill tender value (public detail endpoint) ----------
+# The orgwise list endpoint returns tenderValue = null. The portal's public
+# detail endpoint (POST /home/tender-details {workItemId}) returns
+# tenderOtherInfo.tenderWorkItemDetails.tenderValue for tenders where the
+# department publishes the value (showTenderValue = true). No captcha / login.
+# A local cache keeps tenders that have no published value from being re-asked.
+$valueCachePath = $ValueCachePath
+if ([string]::IsNullOrWhiteSpace($valueCachePath)) { $valueCachePath = Join-Path $root "scripts\value-cache.txt" }
+$valueCache = @{}
+if (Test-Path -LiteralPath $valueCachePath) {
+  try {
+    foreach ($line in [System.IO.File]::ReadAllLines($valueCachePath)) {
+      if ([string]::IsNullOrWhiteSpace($line)) { continue }
+      $p = $line.IndexOf("=")
+      if ($p -le 0) { continue }
+      $valueCache[$line.Substring(0, $p)] = $line.Substring($p + 1)
+    }
+  } catch { $valueCache = @{} }
+}
+
+$valueCands = New-Object System.Collections.ArrayList
+$valueHave = 0
+foreach ($v in $all) {
+  if (-not $v.auto) { continue }
+  $idStr = [string]$v.id
+  if (-not $idStr.StartsWith("auto-wb-")) { continue }
+  $wid = $idStr.Substring(8)
+  $num = 0.0
+  if ($null -ne $v.value -and [string]$v.value -ne "" -and [double]::TryParse([string]$v.value, [System.Globalization.NumberStyles]::Float, $inv, [ref]$num) -and $num -gt 0) {
+    $v.value = $num
+    $valueHave++
+    if (-not $valueCache.ContainsKey($wid)) { $valueCache[$wid] = $num.ToString("0.######", $inv) }
+    continue
+  }
+  if ($valueCache.ContainsKey($wid)) {
+    $cv = [string]$valueCache[$wid]
+    if ($cv -ne "" -and $cv -ne "-") {
+      $num = 0.0
+      if ([double]::TryParse($cv, [System.Globalization.NumberStyles]::Float, $inv, [ref]$num) -and $num -gt 0) {
+        $v.value = $num
+        $valueHave++
+      }
+    }
+    continue
+  }
+  [void]$valueCands.Add(@{ item = $v; wid = $wid })
+}
+Write-Output ("value candidates=" + $valueCands.Count + " with_value=" + $valueHave)
+
+$valueChecked = 0
+$valueShown = 0
+$valueFailed = 0
+$valueBatchSize = 12
+$cacheDirty = 0
+$utf8v = New-Object System.Text.UTF8Encoding($false)
+
+function Save-ValueCache {
+  param([string]$Path, [hashtable]$Cache)
+  try {
+    $dir = Split-Path -Parent $Path
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    $outLines = New-Object System.Collections.ArrayList
+    foreach ($k in ($Cache.Keys | Sort-Object)) { [void]$outLines.Add([string]$k + "=" + [string]$Cache[$k]) }
+    $tmpCache = $Path + ".tmp"
+    [System.IO.File]::WriteAllLines($tmpCache, [string[]]$outLines.ToArray([string]), $utf8v)
+    Move-Item -LiteralPath $tmpCache -Destination $Path -Force
+  } catch { }
+}
+
+$candIdx = 0
+while ($candIdx -lt $valueCands.Count) {
+  $end = [Math]::Min($valueCands.Count, $candIdx + $valueBatchSize) - 1
+  $batch = @($valueCands[$candIdx..$end])
+  $candIdx = $end + 1
+  $reqs = @()
+  $tasks = @()
+  foreach ($c in $batch) {
+    try {
+      $req = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, ($SVC + "/home/tender-details"))
+      $reqBody = '{"workItemId":' + (ConvertTo-Json -InputObject ([string]$c.wid) -Compress) + '}'
+      $req.Content = New-Object System.Net.Http.StringContent($reqBody, [System.Text.Encoding]::UTF8, "application/json")
+      $reqs += $req
+      $tasks += $script:client.SendAsync($req)
+    } catch {
+      $reqs += $null
+      $tasks += $null
+    }
+  }
+  $validTasks = @($tasks | Where-Object { $null -ne $_ })
+  if ($validTasks.Count -gt 0) {
+    try { [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]$validTasks) } catch { }
+  }
+  $authFail = $false
+  for ($k = 0; $k -lt $batch.Count; $k++) {
+    $c = $batch[$k]
+    $task = $tasks[$k]
+    $st = 0
+    $txt = ""
+    try {
+      if ($null -ne $task) {
+        $resp = $task.Result
+        $st = [int]$resp.StatusCode
+        $txt = $resp.Content.ReadAsStringAsync().Result
+        $resp.Dispose()
+      }
+    } catch { $st = -1 }
+    if ($null -ne $reqs[$k]) { try { $reqs[$k].Dispose() } catch { } }
+    if ($st -eq 200) {
+      $valueChecked++
+      $cacheDirty++
+      $saved = "-"
+      try {
+        $jj = $txt | ConvertFrom-Json
+        $w = $jj.tenderOtherInfo.tenderWorkItemDetails
+        $sv = ([string]$w.showTenderValue).ToLowerInvariant()
+        $tv = [string]$w.tenderValue
+        if ($sv -eq "true" -and -not [string]::IsNullOrWhiteSpace($tv)) {
+          $clean = $tv -replace '[^0-9\.]', ''
+          $num = 0.0
+          if ([double]::TryParse($clean, [System.Globalization.NumberStyles]::Float, $inv, [ref]$num) -and $num -gt 0) {
+            $saved = $num.ToString("0.######", $inv)
+            $c.item.value = $num
+            $valueShown++
+          }
+        }
+      } catch { }
+      $valueCache[[string]$c.wid] = $saved
+    } else {
+      if ($st -eq 401 -or $st -eq 403 -or $st -eq 419) { $authFail = $true }
+      $valueFailed++
+    }
+  }
+  if ($authFail) { try { Connect-Portal } catch { } }
+  if ($cacheDirty -ge 150) { Save-ValueCache -Path $valueCachePath -Cache $valueCache; $cacheDirty = 0 }
+  if (($candIdx % 800) -lt $valueBatchSize) {
+    Write-Output ("value progress " + [Math]::Min($candIdx, $valueCands.Count) + "/" + $valueCands.Count + " shown=" + $valueShown + " failed=" + $valueFailed)
+  }
+  if ($candIdx -lt $valueCands.Count) { Start-Sleep -Milliseconds 8 }
+}
+
+# drop cache entries for tenders that are no longer active
+$activeWids = @{}
+foreach ($v in $all) {
+  $idStr = [string]$v.id
+  if ($v.auto -and $idStr.StartsWith("auto-wb-")) { $activeWids[$idStr.Substring(8)] = $true }
+}
+foreach ($k in @($valueCache.Keys)) {
+  if (-not $activeWids.ContainsKey($k)) { $valueCache.Remove($k) }
+}
+if ($valueCands.Count -gt 0 -or $cacheDirty -gt 0) { Save-ValueCache -Path $valueCachePath -Cache $valueCache }
+$valueHidden = 0
+foreach ($v in $all) { if ($v.auto -and ($null -eq $v.value -or [string]$v.value -eq "")) { $valueHidden++ } }
+Write-Output ("values checked=" + $valueChecked + " shown=" + $valueShown + " failed=" + $valueFailed + " with_value=" + $valueHave + " missing_value=" + $valueHidden)
 
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $outJson = "[]"
