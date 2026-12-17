@@ -17,6 +17,9 @@
     settings: {},
     allPlans: [],
     paymentRequests: [],
+    documents: [],
+    docsLoaded: false,
+    docsLoading: false,
     view: "tenders",
     tenders: [],
     tendersLoaded: false,
@@ -304,6 +307,7 @@
     $("#authGate").classList.remove("hidden");
     $("#paywallView").classList.add("hidden");
     $("#appShell").classList.add("hidden");
+    var dv = $("#docsView"); if (dv) dv.classList.add("hidden");
     renderPublicPlans();
   }
   function showPaywall(manageMode) {
@@ -312,6 +316,7 @@
     $("#paywallView").innerHTML = html;
     $("#authGate").classList.add("hidden");
     $("#appShell").classList.add("hidden");
+    var dv2 = $("#docsView"); if (dv2) dv2.classList.add("hidden");
     $("#paywallView").classList.remove("hidden");
     window.scrollTo(0, 0);
     bindPaywallCopy();
@@ -320,6 +325,7 @@
     updateTopbar();
     var u = state.user;
     if (!u) { showGate(); return; }
+    if (state.view === "documents") { showDocsView(); return; }
     if (!isActive()) {
       showPaywall(false);
       return;
@@ -328,6 +334,7 @@
       showPaywall(true);
       return;
     }
+    $("#docsView") && $("#docsView").classList.add("hidden");
     $("#authGate").classList.add("hidden");
     $("#paywallView").classList.add("hidden");
     $("#appShell").classList.remove("hidden");
@@ -416,6 +423,7 @@
           "</div>" +
           '<div class="paywall-top-actions">' +
             (manage ? '<button type="button" class="btn" id="backToAppBtn">← অ্যাপে ফিরে যান</button>' : "") +
+            '<button type="button" class="btn" id="openDocsBtn">📁 আমার ডকুমেন্ট</button>' +
             '<button type="button" class="btn" id="refreshAuthBtn">🔄 স্ট্যাটাস রিফ্রেশ</button>' +
           "</div>" +
         "</div>" +
@@ -530,7 +538,8 @@
       "</div>" +
       '<div class="detail-actions">' +
         (admin ? '<a class="btn primary" href="admin.html">⚙️ অ্যাডমিন প্যানেল</a>' : "") +
-        '<button type="button" class="btn primary" data-account-upload="1">📎 ডকুমেন্ট / স্ক্রিনশট আপলোড</button>' +
+        '<button type="button" class="btn primary" data-account-docs="1">📁 বিডার ফাইল / ওয়ার্ক অর্ডার আপলোড</button>' +
+        '<button type="button" class="btn" data-account-upload="1">📎 পেমেন্ট স্ক্রিনশট আপলোড</button>' +
         '<button type="button" class="btn" data-account-renew="1">💳 প্ল্যান রিনিউ / পেমেন্ট</button>' +
         '<button type="button" class="btn" data-account-refresh="1">🔄 স্ট্যাটাস রিফ্রেশ</button>' +
       "</div>" +
@@ -544,6 +553,188 @@
     $("#sheet").innerHTML = accountHTML();
     $("#mTitle").setAttribute("aria-label", "আমার অ্যাকাউন্ট");
     openModal();
+  }
+
+  /* ---------- customer document vault (bidder file / work order) ---------- */
+  function docTypeLabel(t) {
+    return ({ bidder_file: "বিডার ফাইল", work_order: "ওয়ার্ক অর্ডার", other: "অন্যান্য ডকুমেন্ট" })[t] || "ডকুমেন্ট";
+  }
+  function fmtFileSize(n) {
+    n = Number(n) || 0;
+    if (n <= 0) return "";
+    if (n >= 1048576) return (n / 1048576).toFixed(1).replace(/\.0$/, "") + " MB";
+    return Math.max(1, Math.round(n / 1024)) + " KB";
+  }
+  function myDocsListHTML() {
+    if (state.docsLoading && !state.documents.length) return '<p class="muted-text">ডকুমেন্ট লোড হচ্ছে…</p>';
+    if (!state.documents.length) return '<div class="empty">এখনো কোনো ডকুমেন্ট আপলোড করা হয়নি।<br>উপরের ফর্ম থেকে বিডার ফাইল বা ওয়ার্ক অর্ডার আপলোড করুন।</div>';
+    return state.documents.map(function (d) {
+      var isPdf = /\.pdf$/i.test(String(d.file_path || d.file_name || ""));
+      return '<article class="doc-item">' +
+        '<div class="doc-ico">' + (isPdf ? "📄" : "🖼️") + "</div>" +
+        '<div class="doc-main">' +
+          "<b>" + esc(d.title || d.file_name || "ডকুমেন্ট") + "</b>" +
+          '<div class="doc-tags">' +
+            '<span class="doc-tag">' + esc(docTypeLabel(d.doc_type)) + "</span>" +
+            "<span>" + esc(fmtDate(d.created_at)) + "</span>" +
+            (d.file_name ? "<span>· " + esc(d.file_name) + "</span>" : "") +
+            (d.file_size ? "<span>· " + esc(fmtFileSize(d.file_size)) + "</span>" : "") +
+          "</div>" +
+          (d.notes ? '<p class="doc-note">নোট: ' + esc(d.notes) + "</p>" : "") +
+        "</div>" +
+        '<div class="doc-actions">' +
+          '<button type="button" class="btn sm" data-doc-view="' + esc(d.id) + '">👁️ দেখুন</button>' +
+          '<button type="button" class="btn sm danger" data-doc-del="' + esc(d.id) + '">🗑️ মুছুন</button>' +
+        "</div>" +
+      "</article>";
+    }).join("");
+  }
+  function renderMyDocs() {
+    var list = $("#myDocsList");
+    if (list) list.innerHTML = myDocsListHTML();
+    var cnt = $("#docsCount");
+    if (cnt) cnt.textContent = state.documents.length ? "(" + state.documents.length + "টি)" : "";
+  }
+  function loadMyDocuments(force) {
+    if (!state.user) return Promise.resolve();
+    if (state.docsLoading) return Promise.resolve();
+    if (state.docsLoaded && !force) { renderMyDocs(); return Promise.resolve(); }
+    state.docsLoading = true;
+    renderMyDocs();
+    return Cloud.listMyDocuments().then(function (rows) {
+      state.docsLoading = false;
+      state.docsLoaded = true;
+      state.documents = rows || [];
+      renderMyDocs();
+      return state.documents;
+    }).catch(function (err) {
+      state.docsLoading = false;
+      if (handleAuthLoss(err)) return;
+      toast(Cloud.errorMessage(err), "error");
+      renderMyDocs();
+    });
+  }
+  function buildDocsHTML() {
+    return '' +
+      '<div class="paywall-card docs-card">' +
+        '<div class="paywall-header">' +
+          "<div>" +
+            '<span class="pill-badge doc-pill">📁 কাস্টমার ডকুমেন্ট</span>' +
+            "<h2>বিডার ফাইল ও ওয়ার্ক অর্ডার আপলোড</h2>" +
+            '<p>আপনার দরপত্রের বিডার ফাইল ও ওয়ার্ক অর্ডার এখানে আপলোড করে রাখুন। ফাইলগুলো প্রাইভেট — শুধু আপনি ও অ্যাডমিন দেখতে পারবেন।</p>' +
+          "</div>" +
+          '<div class="paywall-top-actions">' +
+            '<button type="button" class="btn" data-docs-back="1">← ফিরে যান</button>' +
+            '<button type="button" class="btn" data-docs-refresh="1">🔄 রিফ্রেশ</button>' +
+          "</div>" +
+        "</div>" +
+        '<div class="paywall-grid docs-grid">' +
+          '<form id="docUploadForm" class="stack-form card-inset">' +
+            "<h3>নতুন ডকুমেন্ট আপলোড করুন</h3>" +
+            '<label>ডকুমেন্টের ধরন *<select name="doc_type" required>' +
+              '<option value="bidder_file">বিডার ফাইল (দরপত্র / বিডের কাগজপত্র)</option>' +
+              '<option value="work_order">ওয়ার্ক অর্ডার</option>' +
+              '<option value="other">অন্যান্য ডকুমেন্ট</option>' +
+            "</select></label>" +
+            '<label>নাম / শিরোনাম (ঐচ্ছিক)<input type="text" name="title" maxlength="120" placeholder="যেমন: মালদা ব্লক — বিডার ফাইল ২০২৬"></label>' +
+            '<label class="upload-box">ফাইল বাছুন *<input type="file" name="document" required accept="image/*,.pdf"><small class="upload-hint">📎 JPG / PNG / WebP / PDF ফাইল · <b>সর্বোচ্চ ৫ MB-এর মধ্যে</b> আপলোড করতে হবে</small></label>' +
+            '<label>নোট (ঐচ্ছিক)<input type="text" name="notes" maxlength="200" placeholder="যেমন: ওয়ার্ক অর্ডার নম্বর / বিড নম্বর"></label>' +
+            '<button type="submit" class="btn primary btn-full">📤 ডকুমেন্ট আপলোড করুন</button>' +
+          "</form>" +
+          '<div class="card-inset docs-mine">' +
+            '<h3>আমার জমা করা ডকুমেন্ট <span id="docsCount" class="docs-count"></span></h3>' +
+            '<div id="myDocsList" class="doc-list">' + myDocsListHTML() + "</div>" +
+          "</div>" +
+        "</div>" +
+        '<p class="note">⚠️ E solution.in সরকারি অ্যাপ নয়। শুধু আপনার নিজের বিডার ফাইল / ওয়ার্ক অর্ডার আপলোড করুন। সর্বোচ্চ ৫ MB (JPG / PNG / WebP / PDF)।</p>' +
+      "</div>";
+  }
+  function showDocsView() {
+    updateTopbar();
+    $("#authGate").classList.add("hidden");
+    $("#paywallView").classList.add("hidden");
+    $("#appShell").classList.add("hidden");
+    var el = $("#docsView");
+    if (!el) return;
+    el.innerHTML = buildDocsHTML();
+    el.classList.remove("hidden");
+    window.scrollTo(0, 0);
+    renderMyDocs();
+    loadMyDocuments(false);
+  }
+  function openDocs() {
+    if (!state.user) return;
+    closeModal();
+    state.view = "documents";
+    route();
+  }
+  function submitDocument(form) {
+    var fd = new FormData(form);
+    var type = String(fd.get("doc_type") || "bidder_file");
+    var title = String(fd.get("title") || "").trim();
+    var notes = String(fd.get("notes") || "").trim();
+    var input = form.querySelector('input[name="document"]');
+    var file = input && input.files && input.files[0] ? input.files[0] : null;
+    if (!file) { toast("আগে ফাইল বাছুন।", "error"); return; }
+    if (file.size > 5 * 1024 * 1024) { toast("ফাইল ৫ MB-এর মধ্যে হতে হবে — ছোট ফাইল বেছে নিন।", "error"); return; }
+    var ok = /^image\//i.test(file.type) || file.type === "application/pdf" || /\.(jpe?g|png|webp|pdf)$/i.test(file.name || "");
+    if (!ok) { toast("শুধু ছবি (JPG/PNG/WebP) বা PDF আপলোড করা যাবে।", "error"); return; }
+    if (!Cloud.configured()) { toast("Supabase সেটআপ বাকি — আগে supabase-config.js বসান।", "error"); return; }
+    var btn = form.querySelector('button[type="submit"]');
+    setBusy(btn, true, "আপলোড হচ্ছে…");
+    Cloud.uploadCustomerDocument(file).then(function (path) {
+      return Cloud.addCustomerDocument({
+        doc_type: type,
+        title: title || file.name,
+        file_name: file.name,
+        file_size: file.size,
+        file_path: path,
+        notes: notes
+      });
+    }).then(function () {
+      toast("ডকুমেন্ট আপলোড হয়েছে ✅", "success");
+      form.reset();
+      return loadMyDocuments(true);
+    }).then(function () {
+      setBusy(btn, false);
+    }).catch(function (err) {
+      if (handleAuthLoss(err)) return;
+      toast(Cloud.errorMessage(err), "error");
+      setBusy(btn, false);
+    });
+  }
+  function openDocPreview(id) {
+    var doc = null;
+    for (var i = 0; i < state.documents.length; i++) if (String(state.documents[i].id) === String(id)) { doc = state.documents[i]; break; }
+    if (!doc) return;
+    $("#sheet").innerHTML = '<div class="sheet-head"><div><h2 id="mTitle">' + esc(doc.title || doc.file_name || "ডকুমেন্ট") + '</h2><p class="muted-text" style="margin:2px 0 0">' + esc(docTypeLabel(doc.doc_type)) + " · " + esc(fmtDate(doc.created_at)) + "</p></div>" +
+      '<button class="close" type="button" data-close aria-label="বন্ধ">✕</button></div>' +
+      '<div id="docPreviewBody"><p class="muted-text">লোড হচ্ছে…</p></div>';
+    openModal();
+    Cloud.getCustomerDocumentUrl(doc.file_path).then(function (url) {
+      var body = $("#docPreviewBody");
+      if (!body) return;
+      if (!url) throw new Error("লিংক পাওয়া যায়নি");
+      var isPdf = /\.pdf$/i.test(String(doc.file_path || doc.file_name || ""));
+      body.innerHTML = '<p class="muted-text" style="margin:0 0 10px"><a href="' + esc(url) + '" target="_blank" rel="noopener">নতুন ট্যাবে খুলুন ↗</a></p>' +
+        (isPdf ? '<iframe class="shot-frame" src="' + esc(url) + '" title="ডকুমেন্ট"></iframe>' : '<img class="shot-img" src="' + esc(url) + '" alt="ডকুমেন্ট">');
+    }).catch(function (err) {
+      var body = $("#docPreviewBody");
+      if (body) body.innerHTML = '<p class="muted-text">ডকুমেন্ট লোড হয়নি: ' + esc(Cloud.errorMessage(err)) + "</p>";
+    });
+  }
+  function deleteDoc(id) {
+    var doc = null;
+    for (var i = 0; i < state.documents.length; i++) if (String(state.documents[i].id) === String(id)) { doc = state.documents[i]; break; }
+    if (!doc) return;
+    if (!window.confirm("এই ডকুমেন্টটা মুছে ফেলবেন?")) return;
+    Cloud.deleteCustomerDocument(doc.id, doc.file_path).then(function () {
+      toast("ডকুমেন্ট মুছে ফেলা হয়েছে");
+      return loadMyDocuments(true);
+    }).catch(function (err) {
+      if (handleAuthLoss(err)) return;
+      toast(Cloud.errorMessage(err), "error");
+    });
   }
 
   /* ---------- render: stats / filters / list ---------- */
@@ -908,6 +1099,8 @@
         form.reset();
         state.view = "tenders";
         state.tendersLoaded = false;
+        state.documents = [];
+        state.docsLoaded = false;
         onMe(data);
         toast("লগইন সফল ✅", "success");
       }).catch(function (err) {
@@ -946,6 +1139,8 @@
           form.reset();
           state.view = "tenders";
           state.tendersLoaded = false;
+          state.documents = [];
+          state.docsLoaded = false;
           onMe(data);
           toast("রেজিস্ট্রেশন সফল — এখন পেমেন্ট ধাপ পূরণ করুন ✅", "success");
         });
@@ -956,6 +1151,8 @@
     });
 
     $("#paywallView").addEventListener("click", function (e) {
+      var docsBtn = e.target.closest("#openDocsBtn");
+      if (docsBtn) { openDocs(); return; }
       var refreshBtn = e.target.closest("#refreshAuthBtn");
       if (refreshBtn) {
         setBusy(refreshBtn, true, "রিফ্রেশ হচ্ছে…");
@@ -977,6 +1174,32 @@
       }
     });
 
+    var docsEl = $("#docsView");
+    if (docsEl) {
+      docsEl.addEventListener("click", function (e) {
+        if (e.target.closest("[data-docs-back]")) {
+          state.view = "tenders";
+          route();
+          if (isActive() && !state.tendersLoaded) loadTenders(false);
+          return;
+        }
+        if (e.target.closest("[data-docs-refresh]")) {
+          loadMyDocuments(true);
+          return;
+        }
+        var viewBtn = e.target.closest("[data-doc-view]");
+        if (viewBtn) { openDocPreview(viewBtn.getAttribute("data-doc-view")); return; }
+        var delBtn = e.target.closest("[data-doc-del]");
+        if (delBtn) { deleteDoc(delBtn.getAttribute("data-doc-del")); return; }
+      });
+      docsEl.addEventListener("submit", function (e) {
+        if (e.target && e.target.id === "docUploadForm") {
+          e.preventDefault();
+          submitDocument(e.target);
+        }
+      });
+    }
+
     var chip = $("#userChip");
     if (chip) {
       chip.addEventListener("click", function () {
@@ -989,6 +1212,8 @@
       Cloud.signOut().then(function () {
         state.user = null;
         state.paymentRequests = [];
+        state.documents = [];
+        state.docsLoaded = false;
         state.tenders = [];
         state.tendersLoaded = false;
         state.view = "tenders";
@@ -1043,6 +1268,11 @@
       if (save) { toggleSave(save.getAttribute("data-save")); return; }
       var share = e.target.closest("[data-share]");
       if (share) { shareTender(share.getAttribute("data-share")); return; }
+      var accountDocs = e.target.closest("[data-account-docs]");
+      if (accountDocs) {
+        openDocs();
+        return;
+      }
       var renew = e.target.closest("[data-account-renew]");
       if (renew) {
         closeModal();
@@ -1096,6 +1326,7 @@
         var nav = b.getAttribute("data-nav");
         if (nav === "sub") { openAccount(); return; }
         if (nav === "info") { openInfo(); return; }
+        if (nav === "docs") { openDocs(); return; }
         $$(".bottomnav button").forEach(function (x) { x.classList.toggle("active", x === b); });
         state.savedOnly = nav === "saved";
         resetList();
