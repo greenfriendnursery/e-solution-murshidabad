@@ -583,10 +583,16 @@
     // district-scoped blocks / offices collected from the organisation chain
     var scope = state.district;
     var distTokens = {};
+    function normName(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9\u0980-\u09FF]/g, ""); }
     (window.DISTRICTS || []).forEach(function (d) {
       distTokens[String(d[0]).toLowerCase()] = true;
       distTokens[String(d[1]).toLowerCase()] = true;
+      distTokens[normName(d[0])] = true;
+      distTokens[normName(d[1])] = true;
     });
+    ["maldah", "hugli", "puruliya", "coochbehar", "burdwan", "midnapore", "uttardinajpur",
+      "dakshindinajpur", "paschim bardhaman", "purba bardhaman", "north24parganas",
+      "south24parganas", "24parganas", "24pgs"].forEach(function (x) { distTokens[normName(x)] = true; });
     var counts = {};
     (state.tenders || []).forEach(function (t) {
       if (scope === "statewide") { if (districtOf(t) !== "") return; }
@@ -595,7 +601,7 @@
         var v = p.trim();
         if (v.length < 2) return;
         var lv = v.toLowerCase();
-        if (distTokens[lv] || lv === "zilla parishad" || /^\d+$/.test(v)) return;
+        if (distTokens[lv] || distTokens[normName(v)] || lv === "zilla parishad" || /^\d+$/.test(v)) return;
         counts[v] = (counts[v] || 0) + 1;
       });
     });
@@ -666,9 +672,9 @@
           "<span>রেফ: <b>" + esc(t.refNo || "—") + "</b></span>" +
         "</div>" +
         '<div class="card-foot">' +
-          (t.value == null || t.value === "" || isNaN(Number(t.value)))
-          ? '<div class="val"><small>পোর্টালে দেখুন</small></div>' :
-          '<div class="val">' + money(t.value) + "<small>টেন্ডার মূল্য</small></div>" +
+          ((t.value == null || t.value === "" || isNaN(Number(t.value)))
+            ? '<div class="val"><small>পোর্টালে দেখুন</small></div>'
+            : '<div class="val">' + money(t.value) + "<small>টেন্ডার মূল্য</small></div>") +
           '<span class="spacer"></span>' +
           '<button class="btn" type="button" data-save="' + esc(t.id) + '" aria-label="সেভ">' + (isSaved ? "🔖 সেভড" : "🔖 সেভ") + "</button>" +
           '<button class="btn primary" type="button" data-open="' + esc(t.id) + '">বিস্তারিত →</button>' +
@@ -732,9 +738,9 @@
         '<div class="box"><small>প্রকাশ</small><b>' + esc(fmtDate(t.publishDate)) + "</b></div>" +
         '<div class="box"><small>জমা দেওয়ার শেষ</small><b>' + esc(fmtDate(t.closingDate)) + "</b></div>" +
         '<div class="box"><small>খোলার তারিখ</small><b>' + esc(fmtDate(t.openingDate)) + "</b></div>" +
-        (t.value == null || t.value === "" || isNaN(Number(t.value)))
-          ? '<div class="box"><small>টেন্ডার মূল্য</small><b>পোর্টালে দেখুন</b></div>' :
-          '<div class="box"><small>টেন্ডার মূল্য</small><b>' + money(t.value) + "</b></div>" +
+        ((t.value == null || t.value === "" || isNaN(Number(t.value)))
+          ? '<div class="box"><small>টেন্ডার মূল্য</small><b>পোর্টালে দেখুন</b></div>'
+          : '<div class="box"><small>টেন্ডার মূল্য</small><b>' + money(t.value) + "</b></div>") +
       "</div>" +
       '<div class="detail-actions">' +
         (t.pdfUrl
