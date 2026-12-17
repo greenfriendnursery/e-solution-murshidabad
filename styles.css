@@ -212,15 +212,15 @@ main{max-width:var(--max);margin:0 auto;padding:16px 16px 96px}
   position:fixed;left:0;right:0;bottom:0;z-index:40;
   background:rgba(255,255,255,.96);backdrop-filter:blur(10px);
   border-top:1px solid var(--line);
-  display:none;grid-template-columns:repeat(5,1fr);
-  padding:6px 6px calc(6px + env(safe-area-inset-bottom));
+  display:none;grid-template-columns:repeat(6,1fr);
+  padding:6px 4px calc(6px + env(safe-area-inset-bottom));
 }
 .bottomnav button{
   border:0;background:transparent;color:var(--muted);
   display:flex;flex-direction:column;align-items:center;gap:2px;
-  font-size:10.5px;font-weight:800;padding:6px 2px;border-radius:10px;
+  font-size:10px;font-weight:800;padding:6px 1px;border-radius:10px;line-height:1.15;
 }
-.bottomnav button i{font-style:normal;font-size:18px;line-height:1}
+.bottomnav button i{font-style:normal;font-size:17px;line-height:1}
 .bottomnav button.active{color:#c2410c;background:var(--blue-soft)}
 
 /* ---------- modal ---------- */
@@ -341,6 +341,21 @@ a.icon-btn{text-decoration:none}
 .stack-form input[type="checkbox"]{width:auto;accent-color:var(--blue)}
 .stack-form .upload-box{border:1.5px dashed #f3b63f;background:#fffdf5;border-radius:12px;padding:10px;gap:7px}
 .stack-form .upload-hint{font-size:11.5px;font-weight:600;color:#7a5600;background:#fff6df;border:1px solid #f3d48a;border-radius:9px;padding:6px 9px;line-height:1.55}
+
+/* ============ customer document vault (bidder file / work order) ============ */
+.docs-card .doc-pill{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412}
+.docs-card .docs-grid{align-items:start}
+.docs-card .card-inset h3{margin:0 0 10px;font-size:15px}
+.doc-list{display:flex;flex-direction:column;gap:9px}
+.doc-item{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:10px;background:#fffaf6;flex-wrap:wrap}
+.doc-ico{font-size:20px;line-height:1.2;flex:none}
+.doc-main{flex:1;min-width:160px}
+.doc-main b{display:block;font-size:13px;line-height:1.4;word-break:break-word}
+.doc-tags{display:flex;flex-wrap:wrap;gap:4px 7px;font-size:11px;color:var(--muted);margin-top:4px;align-items:center}
+.doc-tag{background:#fff6df;border:1px solid #f3d48a;color:#7a5600;border-radius:999px;padding:1px 8px;font-weight:800;font-size:10.5px}
+.doc-note{margin:5px 0 0;font-size:11.5px;color:var(--muted);line-height:1.5}
+.doc-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.docs-count{font-size:12px;color:var(--muted);font-weight:700}
 .stack-form .upload-hint b{color:#b45309;font-weight:800}
 .stack-form h3{margin:0 0 2px;font-size:15px;letter-spacing:-.2px}
 .grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
