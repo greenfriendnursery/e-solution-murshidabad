@@ -579,21 +579,39 @@
     var sel = $("#locFilter");
     if (!sel) return;
     var current = state.loc;
-    var html = '<option value="all">সব এলাকা</option>';
-    if (window.AUTHORITIES) {
-      var groups = [["blocks", "ব্লক"], ["municipalities", "পৌরসভা"], ["departments", "দপ্তর"]];
-      groups.forEach(function (g) {
-        var items = window.AUTHORITIES[g[0]] || [];
-        if (!items.length) return;
-        html += '<optgroup label="' + esc(g[1]) + '">';
-        items.forEach(function (it) {
-          html += '<option value="' + esc(it[0]) + '">' + esc(it[1]) + "</option>";
-        });
-        html += "</optgroup>";
+    var html = '<option value="all">সব ব্লক / দপ্তর</option>';
+    // district-scoped blocks / offices collected from the organisation chain
+    var scope = state.district;
+    var distTokens = {};
+    (window.DISTRICTS || []).forEach(function (d) {
+      distTokens[String(d[0]).toLowerCase()] = true;
+      distTokens[String(d[1]).toLowerCase()] = true;
+    });
+    var counts = {};
+    (state.tenders || []).forEach(function (t) {
+      if (scope === "statewide") { if (districtOf(t) !== "") return; }
+      else if (scope !== "all" && districtOf(t) !== scope) return;
+      String(t.org || "").split("||").forEach(function (p) {
+        var v = p.trim();
+        if (v.length < 2) return;
+        var lv = v.toLowerCase();
+        if (distTokens[lv] || lv === "zilla parishad" || /^\d+$/.test(v)) return;
+        counts[v] = (counts[v] || 0) + 1;
       });
+    });
+    var names = Object.keys(counts).sort(function (a, b) {
+      return counts[b] - counts[a] || a.localeCompare(b);
+    }).slice(0, 150);
+    if (names.length) {
+      html += '<optgroup label="ব্লক / অফিস / দপ্তর">';
+      names.forEach(function (n) {
+        html += '<option value="' + esc(n) + '">' + esc(n) + "</option>";
+      });
+      html += "</optgroup>";
     }
     sel.innerHTML = html;
     sel.value = current;
+    if (sel.value !== current) { sel.value = "all"; state.loc = "all"; }
   }
 
   function filtered() {
@@ -606,7 +624,17 @@
       if (state.district === "statewide") {
         if (districtOf(t) !== "") return false;
       } else if (state.district !== "all" && districtOf(t) !== state.district) return false;
-      if (state.loc !== "all" && t.location !== state.loc) return false;
+      if (state.loc !== "all") {
+        var selLoc = String(state.loc).toLowerCase();
+        var okLoc = String(t.location || "").toLowerCase() === selLoc;
+        if (!okLoc) {
+          var orgParts = String(t.org || "").split("||");
+          for (var oi = 0; oi < orgParts.length; oi++) {
+            if (orgParts[oi].trim().toLowerCase() === selLoc) { okLoc = true; break; }
+          }
+        }
+        if (!okLoc) return false;
+      }
       if (!q) return true;
       var hay = [t.title, t.refNo, t.org, t.category, t.location, districtBn(districtOf(t)), authName(t.type, t.location)].join(" ").toLowerCase();
       return hay.indexOf(q) !== -1;
@@ -818,6 +846,7 @@
       state.tendersLoaded = true;
       state.shown = PAGE_SIZE;
       renderStats();
+      renderLocations();
       renderList();
       syncDemoBanner();
       if (silent && prevCount > 0 && list.length > prevCount) toast("🆕 নতুন টেন্ডার যোগ হয়েছে");
@@ -829,6 +858,7 @@
         state.tenders = demoFallback();
         state.tendersLoaded = true;
         renderStats();
+        renderLocations();
         renderList();
         syncDemoBanner();
       }
@@ -980,10 +1010,8 @@
     if (districtSel) {
       districtSel.addEventListener("change", function (e) {
         state.district = e.target.value;
-        if (state.district !== "all" && state.district !== "murshidabad") {
-          state.loc = "all";
-          $("#locFilter").value = "all";
-        }
+        state.loc = "all";
+        renderLocations();
         resetList();
       });
     }
@@ -1090,6 +1118,7 @@
     Cloud.configure(window.ES_SUPABASE || {});
     bindEvents();
     renderDistricts();
+    renderLocations();
     registerSw();
     renderPublicPlans();
     if (!Cloud.configured()) {
