@@ -339,6 +339,7 @@ a.icon-btn{text-decoration:none}
 }
 .stack-form input[type="file"]{padding:8px;font-size:12px}
 .stack-form input[type="checkbox"]{width:auto;accent-color:var(--blue)}
+.stack-form .upload-box{border:1.5px dashed #f3b63f;background:#fffdf5;border-radius:12px;padding:10px;gap:7px}
 .stack-form .upload-hint{font-size:11.5px;font-weight:600;color:#7a5600;background:#fff6df;border:1px solid #f3d48a;border-radius:9px;padding:6px 9px;line-height:1.55}
 .stack-form .upload-hint b{color:#b45309;font-weight:800}
 .stack-form h3{margin:0 0 2px;font-size:15px;letter-spacing:-.2px}
