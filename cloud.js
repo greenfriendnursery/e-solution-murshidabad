@@ -5,6 +5,7 @@
 
   var SESSION_KEY = "es_cloud_session_v1";
   var BUCKET = "payment-screenshots";
+  var DOC_BUCKET = "customer-documents";
   var cfg = { url: "", anonKey: "" };
 
   function configure(c) {
@@ -290,14 +291,14 @@
     return batch(0);
   }
 
-  /* ---------- payment requests ---------- */
-  function uploadPaymentScreenshot(file) {
+  /* ---------- private storage helpers ---------- */
+  function uploadFileToBucket(bucket, file) {
     if (!file) return Promise.resolve(null);
     return getValidSession().then(function (s) {
       if (!s) throw CloudError("AUTH_REQUIRED");
       var uid = (s.user && s.user.id) || "";
       if (!uid) throw CloudError("AUTH_REQUIRED");
-      var name = String(file.name || "shot.jpg");
+      var name = String(file.name || "file.jpg");
       var ext = (name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "");
       if (!ext) ext = "jpg";
       var path = uid + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + "." + ext;
@@ -306,7 +307,7 @@
         "Content-Type": file.type || "application/octet-stream",
         "x-upsert": "false"
       }, baseHeaders(s.access_token));
-      return fetch(apiUrl("/storage/v1/object/" + BUCKET + "/" + encoded), {
+      return fetch(apiUrl("/storage/v1/object/" + bucket + "/" + encoded), {
         method: "POST",
         headers: headers,
         body: file
@@ -319,10 +320,10 @@
     });
   }
 
-  function getPaymentScreenshotUrl(path) {
+  function signBucketUrl(bucket, path) {
     if (!path) return Promise.resolve("");
     var encoded = String(path).split("/").map(encodeURIComponent).join("/");
-    return postJson("/storage/v1/object/sign/" + BUCKET + "/" + encoded, { expiresIn: 3600 })
+    return postJson("/storage/v1/object/sign/" + bucket + "/" + encoded, { expiresIn: 3600 })
       .then(function (data) {
         var u = data.signedURL || data.signedUrl || "";
         if (!u) return "";
@@ -331,6 +332,16 @@
         if (u.indexOf("/object/") === 0) return cfg.url + "/storage/v1" + u;
         return cfg.url + "/storage/v1/" + u.replace(/^\/+/, "");
       });
+  }
+
+  /* ---------- payment requests ---------- */
+  function uploadPaymentScreenshot(file) {
+    if (!file) return Promise.resolve(null);
+    return uploadFileToBucket(BUCKET, file);
+  }
+
+  function getPaymentScreenshotUrl(path) {
+    return signBucketUrl(BUCKET, path);
   }
 
   function submitPaymentRequest(payload) {
@@ -343,7 +354,73 @@
     });
   }
 
+  /* ---------- customer document vault (bidder file / work order) ---------- */
+  function uploadCustomerDocument(file) {
+    if (!file) return Promise.reject(CloudError("FILE_REQUIRED"));
+    return uploadFileToBucket(DOC_BUCKET, file);
+  }
+
+  function getCustomerDocumentUrl(path) {
+    return signBucketUrl(DOC_BUCKET, path);
+  }
+
+  function listMyDocuments() {
+    return getValidSession().then(function (s) {
+      if (!s) throw CloudError("AUTH_REQUIRED");
+      var uid = (s.user && s.user.id) || "";
+      if (!uid) throw CloudError("AUTH_REQUIRED");
+      return get("customer_documents?user_id=eq." + encodeURIComponent(uid) + "&select=*&order=created_at.desc&limit=200");
+    });
+  }
+
+  function addCustomerDocument(payload) {
+    return getValidSession().then(function (s) {
+      if (!s) throw CloudError("AUTH_REQUIRED");
+      var uid = (s.user && s.user.id) || "";
+      if (!uid) throw CloudError("AUTH_REQUIRED");
+      return authedFetch("/rest/v1/customer_documents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json", Prefer: "return=representation" },
+        body: JSON.stringify({
+          user_id: uid,
+          doc_type: payload.doc_type || "bidder_file",
+          title: payload.title || null,
+          file_name: payload.file_name || null,
+          file_size: payload.file_size || null,
+          file_path: payload.file_path,
+          notes: payload.notes || null
+        })
+      }).then(readJson);
+    });
+  }
+
+  function deleteCustomerDocument(id, path) {
+    return getValidSession().then(function (s) {
+      if (!s) throw CloudError("AUTH_REQUIRED");
+      var jobs = [];
+      if (path) {
+        jobs.push(fetch(apiUrl("/storage/v1/object/" + DOC_BUCKET), {
+          method: "DELETE",
+          headers: Object.assign({ "Content-Type": "application/json" }, baseHeaders(s.access_token)),
+          body: JSON.stringify({ prefixes: [String(path)] })
+        }).then(function (res) {
+          if (res.ok) return true;
+          return readJson(res).then(function (data) { throw CloudError(rawMessage(data) || "cloud_error", data); });
+        }));
+      }
+      jobs.push(authedFetch("/rest/v1/customer_documents?id=eq." + encodeURIComponent(id), {
+        method: "DELETE",
+        headers: { Prefer: "return=minimal" }
+      }).then(function () { return true; }));
+      return Promise.all(jobs);
+    });
+  }
+
   /* ---------- admin ---------- */
+  function adminListDocuments() {
+    return get("customer_documents?select=*&order=created_at.desc&limit=500");
+  }
+
   function adminListPayments() {
     return get("payment_requests?select=*&order=created_at.desc&limit=300");
   }
@@ -398,6 +475,7 @@
       PLAN_NOT_FOUND: "প্ল্যানটি পাওয়া যায়নি।",
       UTR_REQUIRED: "UTR / Transaction ID দিন।",
       UTR_PENDING: "এই UTR আগেই জমা হয়েছে — অনুমোদনের অপেক্ষায় আছে।",
+      FILE_REQUIRED: "আগে ফাইল বাছুন।",
       ADMIN_ONLY: "শুধু অ্যাডমিন এই কাজ করতে পারবেন।",
       REQUEST_NOT_FOUND: "পেমেন্ট অনুরোধ পাওয়া যায়নি।",
       ALREADY_REVIEWED: "এই অনুরোধ আগেই দেখা হয়ে গেছে।",
@@ -437,6 +515,12 @@
     uploadPaymentScreenshot: uploadPaymentScreenshot,
     getPaymentScreenshotUrl: getPaymentScreenshotUrl,
     submitPaymentRequest: submitPaymentRequest,
+    uploadCustomerDocument: uploadCustomerDocument,
+    getCustomerDocumentUrl: getCustomerDocumentUrl,
+    listMyDocuments: listMyDocuments,
+    addCustomerDocument: addCustomerDocument,
+    deleteCustomerDocument: deleteCustomerDocument,
+    adminListDocuments: adminListDocuments,
     adminListPayments: adminListPayments,
     adminListCustomers: adminListCustomers,
     adminListPlans: adminListPlans,
