@@ -638,6 +638,8 @@
           "<span>রেফ: <b>" + esc(t.refNo || "—") + "</b></span>" +
         "</div>" +
         '<div class="card-foot">' +
+          (t.value == null || t.value === "" || isNaN(Number(t.value)))
+          ? '<div class="val"><small>পোর্টালে দেখুন</small></div>' :
           '<div class="val">' + money(t.value) + "<small>টেন্ডার মূল্য</small></div>" +
           '<span class="spacer"></span>' +
           '<button class="btn" type="button" data-save="' + esc(t.id) + '" aria-label="সেভ">' + (isSaved ? "🔖 সেভড" : "🔖 সেভ") + "</button>" +
@@ -702,7 +704,9 @@
         '<div class="box"><small>প্রকাশ</small><b>' + esc(fmtDate(t.publishDate)) + "</b></div>" +
         '<div class="box"><small>জমা দেওয়ার শেষ</small><b>' + esc(fmtDate(t.closingDate)) + "</b></div>" +
         '<div class="box"><small>খোলার তারিখ</small><b>' + esc(fmtDate(t.openingDate)) + "</b></div>" +
-        '<div class="box"><small>টেন্ডার মূল্য</small><b>' + money(t.value) + "</b></div>" +
+        (t.value == null || t.value === "" || isNaN(Number(t.value)))
+          ? '<div class="box"><small>টেন্ডার মূল্য</small><b>পোর্টালে দেখুন</b></div>' :
+          '<div class="box"><small>টেন্ডার মূল্য</small><b>' + money(t.value) + "</b></div>" +
       "</div>" +
       '<div class="detail-actions">' +
         (t.pdfUrl
