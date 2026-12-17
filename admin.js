@@ -20,6 +20,7 @@
     me: null,
     payments: [],
     customers: [],
+    documents: [],
     plans: [],
     settings: {},
     tenders: [],
@@ -152,13 +153,15 @@
       Cloud.adminListCustomers(),
       Cloud.adminListPlans(),
       Cloud.getBootstrap().catch(function () { return { settings: {} }; }),
-      Cloud.listTenders().catch(function () { return []; })
+      Cloud.listTenders().catch(function () { return []; }),
+      Cloud.adminListDocuments().catch(function () { return []; })
     ]).then(function (res) {
       state.payments = res[0] || [];
       state.customers = res[1] || [];
       state.plans = res[2] || [];
       state.settings = (res[3] && res[3].settings) || {};
       state.tenders = res[4] || [];
+      state.documents = res[5] || [];
       renderStats();
       renderCurrentTab();
     }).catch(function (err) {
@@ -186,12 +189,13 @@
     $$(".admin-subtab").forEach(function (b) {
       b.classList.toggle("active", b.getAttribute("data-tab") === state.tab);
     });
-    var map = { payments: "tabPayments", customers: "tabCustomers", settings: "tabSettings", tenders: "tabTenders" };
+    var map = { payments: "tabPayments", customers: "tabCustomers", documents: "tabDocuments", settings: "tabSettings", tenders: "tabTenders" };
     Object.keys(map).forEach(function (k) {
       $("#" + map[k]).classList.toggle("hidden", state.tab !== k);
     });
     if (state.tab === "payments") renderPayments();
     else if (state.tab === "customers") renderCustomers();
+    else if (state.tab === "documents") renderDocuments();
     else if (state.tab === "settings") renderSettings();
     else if (state.tab === "tenders") renderTenders();
   }
@@ -315,6 +319,60 @@
       if (handleErr(err)) return;
       var body = $("#shotBody");
       if (body) body.innerHTML = '<p class="muted-text">স্ক্রিনশট লোড হয়নি: ' + esc(Cloud.errorMessage(err)) + "</p>";
+    });
+  }
+
+  /* ---------- customer documents (bidder file / work order) ---------- */
+  var DOC_TYPE_BN = { bidder_file: "বিডার ফাইল", work_order: "ওয়ার্ক অর্ডার", other: "অন্যান্য" };
+  function renderDocuments() {
+    var rows = state.documents.slice();
+    var el = $("#documentsTable");
+    if (!rows.length) {
+      el.innerHTML = '<p class="muted-text">এখনো কোনো কাস্টমার ডকুমেন্ট (বিডার ফাইল / ওয়ার্ক অর্ডার) আপলোড করেনি।</p>';
+      return;
+    }
+    el.innerHTML = "<table><thead><tr>" +
+      "<th>তারিখ</th><th>কাস্টমার</th><th>ধরন</th><th>শিরোনাম / ফাইল</th><th>নোট</th><th>ফাইল</th>" +
+      "</tr></thead><tbody>" +
+      rows.map(function (d) {
+        var c = customerById(d.user_id);
+        return "<tr>" +
+          "<td>" + esc(fmtDate(d.created_at)) + "</td>" +
+          "<td><b>" + esc(c ? c.name : "—") + "</b>" +
+            (c && c.company_name ? '<span class="cell-sub">' + esc(c.company_name) + "</span>" : "") +
+            (c ? '<span class="cell-sub">' + esc(c.phone || "") + " · " + esc(c.email || "") + "</span>" : "") +
+          "</td>" +
+          '<td><span class="status-badge status-approved">' + esc(DOC_TYPE_BN[d.doc_type] || d.doc_type || "ডকুমেন্ট") + "</span></td>" +
+          "<td><b>" + esc(d.title || d.file_name || "ডকুমেন্ট") + "</b>" +
+            (d.file_name ? '<span class="cell-sub">' + esc(d.file_name) + "</span>" : "") +
+            (d.file_size ? '<span class="cell-sub">' + esc(Math.max(1, Math.round(Number(d.file_size) / 1024))) + " KB</span>" : "") +
+          "</td>" +
+          "<td>" + esc(d.notes || "—") + "</td>" +
+          '<td><button type="button" class="btn sm" data-doc-shot="' + esc(d.file_path) + '">📄 দেখুন</button></td>' +
+        "</tr>";
+      }).join("") +
+      "</tbody></table>";
+  }
+
+  function openDocModal(path) {
+    $("#adminSheet").innerHTML = '' +
+      '<div class="sheet-head"><h2 id="adminModalTitle">কাস্টমার ডকুমেন্ট</h2>' +
+      '<button type="button" class="close" data-close aria-label="বন্ধ">✕</button></div>' +
+      '<div id="shotBody"><p class="muted-text">লোড হচ্ছে…</p></div>';
+    openModal();
+    Cloud.getCustomerDocumentUrl(path).then(function (url) {
+      if (!url) throw new Error("ডকুমেন্টের লিংক পাওয়া যায়নি");
+      var body = $("#shotBody");
+      if (!body) return;
+      var isPdf = /\.pdf$/i.test(String(path));
+      body.innerHTML = '<p class="muted-text" style="margin:0 0 10px"><a href="' + esc(url) + '" target="_blank" rel="noopener">নতুন ট্যাবে খুলুন ↗</a></p>' +
+        (isPdf
+          ? '<iframe class="shot-frame" src="' + esc(url) + '" title="কাস্টমার ডকুমেন্ট"></iframe>'
+          : '<img class="shot-img" src="' + esc(url) + '" alt="কাস্টমার ডকুমেন্ট">');
+    }).catch(function (err) {
+      if (handleErr(err)) return;
+      var body = $("#shotBody");
+      if (body) body.innerHTML = '<p class="muted-text">ডকুমেন্ট লোড হয়নি: ' + esc(Cloud.errorMessage(err)) + "</p>";
     });
   }
 
@@ -567,6 +625,9 @@
 
       var shot = e.target.closest("[data-shot]");
       if (shot) { openShotModal(shot.getAttribute("data-shot")); return; }
+
+      var docShot = e.target.closest("[data-doc-shot]");
+      if (docShot) { openDocModal(docShot.getAttribute("data-doc-shot")); return; }
 
       var sub = e.target.closest("[data-sub-action]");
       if (sub) { triggerSubAction(sub); return; }
