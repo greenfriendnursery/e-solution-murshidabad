@@ -1059,7 +1059,9 @@
         setTimeout(function () {
           var boxEl = $("#paymentRequestForm .upload-box") || $("#paymentRequestForm input[name='screenshot']");
           if (boxEl) {
-            boxEl.scrollIntoView({ behavior: "smooth", block: "center" });
+            var rb = boxEl.getBoundingClientRect();
+            var y = rb.top + window.scrollY - Math.max(0, (window.innerHeight - rb.height) / 2);
+            window.scrollTo(0, Math.max(0, y));
             var fi = $("#paymentRequestForm input[name='screenshot']");
             if (fi) { try { fi.focus({ preventScroll: true }); } catch (err) {} }
           }
