@@ -437,7 +437,7 @@
               '<option value="Cash / Direct">সরাসরি / অন্যান্য</option>' +
             "</select></label>" +
             '<label>UTR / Transaction ID *<input type="text" name="utr_number" required placeholder="যেমন: 412985003211" autocomplete="off"></label>' +
-            '<label>পেমেন্টের স্ক্রিনশট (ঐচ্ছিক, JPG/PNG/PDF, সর্বোচ্চ ৫ MB)<input type="file" name="screenshot" accept="image/*,.pdf"></label>' +
+            '<label>পেমেন্টের স্ক্রিনশট / ডকুমেন্ট (ঐচ্ছিক)<input type="file" name="screenshot" accept="image/*,.pdf"><small class="upload-hint">📎 JPG / PNG / PDF ফাইল · <b>সর্বোচ্চ ৫ MB-এর মধ্যে</b> আপলোড করতে হবে</small></label>' +
             '<label>নোট (ঐচ্ছিক)<input type="text" name="notes" placeholder="কিছু বলার থাকলে লিখুন"></label>' +
             '<button type="submit" class="btn primary btn-full">পেমেন্ট জমা দিন</button>' +
           "</form>" +
@@ -471,9 +471,9 @@
     if (!planId) { toast("আগে একটি প্ল্যান বাছুন।", "error"); return; }
     if (!utr) { toast("UTR / Transaction ID দিন।", "error"); return; }
     if (file) {
-      if (file.size > 5 * 1024 * 1024) { toast("স্ক্রিনশট ৫ MB-এর কম হতে হবে।", "error"); return; }
+      if (file.size > 5 * 1024 * 1024) { toast("ফাইল ৫ MB-এর মধ্যে হতে হবে — ছোট ফাইল বেছে নিন।", "error"); return; }
       var ok = /^image\//i.test(file.type) || file.type === "application/pdf" || /\.(jpe?g|png|webp|pdf)$/i.test(file.name || "");
-      if (!ok) { toast("শুধু ছবি (JPG/PNG/WebP) বা PDF দেওয়া যাবে।", "error"); return; }
+      if (!ok) { toast("শুধু ছবি (JPG/PNG/WebP) বা PDF আপলোড করা যাবে।", "error"); return; }
     }
     if (!Cloud.configured()) { toast("Supabase সেটআপ বাকি — আগে supabase-config.js বসান।", "error"); return; }
     var btn = form.querySelector('button[type="submit"]');
