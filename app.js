@@ -437,7 +437,7 @@
               '<option value="Cash / Direct">সরাসরি / অন্যান্য</option>' +
             "</select></label>" +
             '<label>UTR / Transaction ID *<input type="text" name="utr_number" required placeholder="যেমন: 412985003211" autocomplete="off"></label>' +
-            '<label>পেমেন্টের স্ক্রিনশট / ডকুমেন্ট (ঐচ্ছিক)<input type="file" name="screenshot" accept="image/*,.pdf"><small class="upload-hint">📎 JPG / PNG / PDF ফাইল · <b>সর্বোচ্চ ৫ MB-এর মধ্যে</b> আপলোড করতে হবে</small></label>' +
+            '<label class="upload-box">পেমেন্টের স্ক্রিনশট / ডকুমেন্ট (ঐচ্ছিক)<input type="file" name="screenshot" accept="image/*,.pdf"><small class="upload-hint">📎 JPG / PNG / PDF ফাইল · <b>সর্বোচ্চ ৫ MB-এর মধ্যে</b> আপলোড করতে হবে</small></label>' +
             '<label>নোট (ঐচ্ছিক)<input type="text" name="notes" placeholder="কিছু বলার থাকলে লিখুন"></label>' +
             '<button type="submit" class="btn primary btn-full">পেমেন্ট জমা দিন</button>' +
           "</form>" +
@@ -530,6 +530,7 @@
       "</div>" +
       '<div class="detail-actions">' +
         (admin ? '<a class="btn primary" href="admin.html">⚙️ অ্যাডমিন প্যানেল</a>' : "") +
+        '<button type="button" class="btn primary" data-account-upload="1">📎 ডকুমেন্ট / স্ক্রিনশট আপলোড</button>' +
         '<button type="button" class="btn" data-account-renew="1">💳 প্ল্যান রিনিউ / পেমেন্ট</button>' +
         '<button type="button" class="btn" data-account-refresh="1">🔄 স্ট্যাটাস রিফ্রেশ</button>' +
       "</div>" +
@@ -1048,6 +1049,21 @@
         state.view = "subscription";
         route();
         window.scrollTo(0, 0);
+        return;
+      }
+      var uploadJump = e.target.closest("[data-account-upload]");
+      if (uploadJump) {
+        closeModal();
+        state.view = "subscription";
+        route();
+        setTimeout(function () {
+          var boxEl = $("#paymentRequestForm .upload-box") || $("#paymentRequestForm input[name='screenshot']");
+          if (boxEl) {
+            boxEl.scrollIntoView({ behavior: "smooth", block: "center" });
+            var fi = $("#paymentRequestForm input[name='screenshot']");
+            if (fi) { try { fi.focus({ preventScroll: true }); } catch (err) {} }
+          }
+        }, 180);
         return;
       }
       var arefresh = e.target.closest("[data-account-refresh]");
