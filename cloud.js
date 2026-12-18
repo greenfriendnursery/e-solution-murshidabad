@@ -355,13 +355,122 @@
   }
 
   /* ---------- customer document vault (bidder file / work order) ---------- */
-  function uploadCustomerDocument(file) {
+  var DOC_CHUNK = 40 * 1024 * 1024; /* Supabase Free single-object cap is 50 MB; split big files into 40 MB parts */
+
+  function docPartCount(path) {
+    var m = /\.p(\d+)\.[a-z0-9]+$/i.exec(String(path || ""));
+    var n = m ? Number(m[1]) : 1;
+    return (n >= 1 && n <= 20) ? n : 1;
+  }
+  function docPartPaths(path) {
+    path = String(path || "");
+    var n = docPartCount(path);
+    if (!path || n <= 1) return path ? [path] : [];
+    var out = [];
+    for (var i = 1; i <= n; i++) out.push(path + ".part" + i);
+    return out;
+  }
+  function blobTypeForDocPath(path) {
+    var p = String(path || "").toLowerCase();
+    if (/\.pdf$/.test(p)) return "application/pdf";
+    if (/\.png$/.test(p)) return "image/png";
+    if (/\.webp$/.test(p)) return "image/webp";
+    if (/\.jpe?g$/.test(p)) return "image/jpeg";
+    return "application/octet-stream";
+  }
+  function deleteStoragePrefixes(token, bucket, prefixes) {
+    if (!prefixes || !prefixes.length) return Promise.resolve(true);
+    return fetch(apiUrl("/storage/v1/object/" + bucket), {
+      method: "DELETE",
+      headers: Object.assign({ "Content-Type": "application/json" }, baseHeaders(token)),
+      body: JSON.stringify({ prefixes: prefixes })
+    }).then(function (res) {
+      if (res.ok) return true;
+      return readJson(res).then(function (data) { throw CloudError(rawMessage(data) || "cloud_error", data); });
+    });
+  }
+  function uploadBlobToBucket(bucket, path, blob, token, onPartProgress) {
+    return new Promise(function (resolve, reject) {
+      var xhr = new XMLHttpRequest();
+      var encoded = String(path).split("/").map(encodeURIComponent).join("/");
+      xhr.open("POST", apiUrl("/storage/v1/object/" + bucket + "/" + encoded), true);
+      xhr.setRequestHeader("apikey", cfg.anonKey);
+      xhr.setRequestHeader("Authorization", "Bearer " + token);
+      xhr.setRequestHeader("Content-Type", blob.type || "application/octet-stream");
+      xhr.setRequestHeader("x-upsert", "false");
+      if (xhr.upload && onPartProgress) {
+        xhr.upload.onprogress = function (e) {
+          if (e.lengthComputable) onPartProgress(e.loaded, e.total);
+        };
+      }
+      xhr.onload = function () {
+        var data = {};
+        try { data = xhr.responseText ? JSON.parse(xhr.responseText) : {}; } catch (e) { data = { message: xhr.responseText }; }
+        if (xhr.status >= 200 && xhr.status < 300) { resolve(path); return; }
+        reject(CloudError(rawMessage(data) || ("HTTP_" + xhr.status), data));
+      };
+      xhr.onerror = function () { reject(CloudError("UPLOAD_FAILED")); };
+      xhr.onabort = function () { reject(CloudError("UPLOAD_FAILED")); };
+      xhr.send(blob);
+    });
+  }
+
+  function uploadCustomerDocument(file, onProgress) {
     if (!file) return Promise.reject(CloudError("FILE_REQUIRED"));
-    return uploadFileToBucket(DOC_BUCKET, file);
+    return getValidSession().then(function (s) {
+      if (!s) throw CloudError("AUTH_REQUIRED");
+      var uid = (s.user && s.user.id) || "";
+      if (!uid) throw CloudError("AUTH_REQUIRED");
+      var name = String(file.name || "file.jpg");
+      var ext = (name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (!ext) ext = "jpg";
+      var size = Number(file.size) || 0;
+      var count = Math.max(1, Math.ceil(size / DOC_CHUNK));
+      var base = uid + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) +
+        (count > 1 ? ".p" + count : "") + "." + ext;
+      var donePaths = [];
+      function next(i) {
+        if (i > count) return Promise.resolve(base);
+        var start = (i - 1) * DOC_CHUNK;
+        var end = Math.min(size, i * DOC_CHUNK);
+        var blob = file.slice(start, end, file.type || "application/octet-stream");
+        var path = count > 1 ? base + ".part" + i : base;
+        return uploadBlobToBucket(DOC_BUCKET, path, blob, s.access_token, function (loaded) {
+          if (onProgress) onProgress(Math.min(1, (start + loaded) / (size || 1)));
+        }).then(function () {
+          donePaths.push(path);
+          if (onProgress) onProgress(Math.min(1, end / (size || 1)));
+          return next(i + 1);
+        }, function (err) {
+          var cleanup = count > 1 ? donePaths : [];
+          return deleteStoragePrefixes(s.access_token, DOC_BUCKET, cleanup).catch(function () {}).then(function () { throw err; });
+        });
+      }
+      return next(1);
+    });
   }
 
   function getCustomerDocumentUrl(path) {
-    return signBucketUrl(DOC_BUCKET, path);
+    var parts = docPartPaths(path);
+    if (!parts.length) return Promise.resolve("");
+    if (parts.length === 1) return signBucketUrl(DOC_BUCKET, path);
+    return Promise.all(parts.map(function (p) { return signBucketUrl(DOC_BUCKET, p); })).then(function (urls) {
+      if (urls.some(function (u) { return !u; })) throw CloudError("PART_FETCH_FAILED");
+      return Promise.all(urls.map(function (u) {
+        return fetch(u).then(function (res) {
+          if (!res.ok) throw CloudError("PART_FETCH_FAILED");
+          return res.arrayBuffer();
+        });
+      }));
+    }).then(function (bufs) {
+      var total = 0;
+      bufs.forEach(function (b) { total += b.byteLength; });
+      var merged = new Uint8Array(total);
+      var off = 0;
+      bufs.forEach(function (b) { merged.set(new Uint8Array(b), off); off += b.byteLength; });
+      var blob = new Blob([merged], { type: blobTypeForDocPath(path) });
+      return URL.createObjectURL(blob);
+    });
   }
 
   function listMyDocuments() {
@@ -399,14 +508,7 @@
       if (!s) throw CloudError("AUTH_REQUIRED");
       var jobs = [];
       if (path) {
-        jobs.push(fetch(apiUrl("/storage/v1/object/" + DOC_BUCKET), {
-          method: "DELETE",
-          headers: Object.assign({ "Content-Type": "application/json" }, baseHeaders(s.access_token)),
-          body: JSON.stringify({ prefixes: [String(path)] })
-        }).then(function (res) {
-          if (res.ok) return true;
-          return readJson(res).then(function (data) { throw CloudError(rawMessage(data) || "cloud_error", data); });
-        }));
+        jobs.push(deleteStoragePrefixes(s.access_token, DOC_BUCKET, docPartPaths(path)));
       }
       jobs.push(authedFetch("/rest/v1/customer_documents?id=eq." + encodeURIComponent(id), {
         method: "DELETE",
@@ -476,6 +578,8 @@
       UTR_REQUIRED: "UTR / Transaction ID দিন।",
       UTR_PENDING: "এই UTR আগেই জমা হয়েছে — অনুমোদনের অপেক্ষায় আছে।",
       FILE_REQUIRED: "আগে ফাইল বাছুন।",
+      UPLOAD_FAILED: "আপলোড ব্যর্থ হয়েছে — ইন্টারনেট দেখে আবার চেষ্টা করুন।",
+      PART_FETCH_FAILED: "ফাইলের অংশ আনতে সমস্যা হয়েছে — আবার চেষ্টা করুন।",
       ADMIN_ONLY: "শুধু অ্যাডমিন এই কাজ করতে পারবেন।",
       REQUEST_NOT_FOUND: "পেমেন্ট অনুরোধ পাওয়া যায়নি।",
       ALREADY_REVIEWED: "এই অনুরোধ আগেই দেখা হয়ে গেছে।",
