@@ -637,7 +637,7 @@
               '<option value="other">অন্যান্য ডকুমেন্ট</option>' +
             "</select></label>" +
             '<label>নাম / শিরোনাম (ঐচ্ছিক)<input type="text" name="title" maxlength="120" placeholder="যেমন: মালদা ব্লক — বিডার ফাইল ২০২৬"></label>' +
-            '<label class="upload-box">ফাইল বাছুন *<input type="file" name="document" required accept="image/*,.pdf"><small class="upload-hint">📎 JPG / PNG / WebP / PDF ফাইল · <b>সর্বোচ্চ ৫ MB-এর মধ্যে</b> আপলোড করতে হবে</small></label>' +
+            '<label class="upload-box">ফাইল বাছুন *<input type="file" name="document" required accept="image/*,.pdf"><small class="upload-hint">📎 JPG / PNG / WebP / PDF ফাইল · <b>বিডার ফাইল সর্বোচ্চ ১০০ MB</b> · ওয়ার্ক অর্ডার / অন্যান্য সর্বোচ্চ ৫ MB</small></label>' +
             '<label>নোট (ঐচ্ছিক)<input type="text" name="notes" maxlength="200" placeholder="যেমন: ওয়ার্ক অর্ডার নম্বর / বিড নম্বর"></label>' +
             '<button type="submit" class="btn primary btn-full">📤 ডকুমেন্ট আপলোড করুন</button>' +
           "</form>" +
@@ -646,7 +646,7 @@
             '<div id="myDocsList" class="doc-list">' + myDocsListHTML() + "</div>" +
           "</div>" +
         "</div>" +
-        '<p class="note">⚠️ E solution.in সরকারি অ্যাপ নয়। শুধু আপনার নিজের বিডার ফাইল / ওয়ার্ক অর্ডার আপলোড করুন। সর্বোচ্চ ৫ MB (JPG / PNG / WebP / PDF)।</p>' +
+        '<p class="note">⚠️ E solution.in সরকারি অ্যাপ নয়। শুধু আপনার নিজের বিডার ফাইল / ওয়ার্ক অর্ডার আপলোড করুন। সর্বোচ্চ ১০০ MB (বিডার ফাইল) / ৫ MB (ওয়ার্ক অর্ডার ও অন্যান্য) — JPG / PNG / WebP / PDF।</p>' +
       "</div>";
   }
   function showDocsView() {
@@ -676,13 +676,20 @@
     var input = form.querySelector('input[name="document"]');
     var file = input && input.files && input.files[0] ? input.files[0] : null;
     if (!file) { toast("আগে ফাইল বাছুন।", "error"); return; }
-    if (file.size > 5 * 1024 * 1024) { toast("ফাইল ৫ MB-এর মধ্যে হতে হবে — ছোট ফাইল বেছে নিন।", "error"); return; }
+    var isBidder = type === "bidder_file";
+    var maxBytes = (isBidder ? 100 : 5) * 1024 * 1024;
+    if (file.size > maxBytes) {
+      toast(isBidder ? "বিডার ফাইল সর্বোচ্চ ১০০ MB-এর মধ্যে হতে হবে।" : "ফাইল ৫ MB-এর মধ্যে হতে হবে — ছোট ফাইল বেছে নিন।", "error");
+      return;
+    }
     var ok = /^image\//i.test(file.type) || file.type === "application/pdf" || /\.(jpe?g|png|webp|pdf)$/i.test(file.name || "");
     if (!ok) { toast("শুধু ছবি (JPG/PNG/WebP) বা PDF আপলোড করা যাবে।", "error"); return; }
     if (!Cloud.configured()) { toast("Supabase সেটআপ বাকি — আগে supabase-config.js বসান।", "error"); return; }
     var btn = form.querySelector('button[type="submit"]');
-    setBusy(btn, true, "আপলোড হচ্ছে…");
-    Cloud.uploadCustomerDocument(file).then(function (path) {
+    setBusy(btn, true, file.size > 40 * 1024 * 1024 ? "আপলোড হচ্ছে… 0%" : "আপলোড হচ্ছে…");
+    Cloud.uploadCustomerDocument(file, function (frac) {
+      if (btn) btn.textContent = "আপলোড হচ্ছে… " + Math.max(1, Math.min(100, Math.round(frac * 100))) + "%";
+    }).then(function (path) {
       return Cloud.addCustomerDocument({
         doc_type: type,
         title: title || file.name,
