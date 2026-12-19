@@ -10,7 +10,10 @@
   var STORE_SAVED = "es_saved_v1";
   var STORE_DEMO_HIDE = "es_demo_hidden_v1";
   var STORE_ALERTS = "es_alerts_v1";
+  var STORE_INSTALL_HIDE = "es_install_hide_v1";
   var PAGE_SIZE = 60;
+
+  var installPrompt = null;
 
   var state = {
     user: null,
@@ -345,6 +348,7 @@
     $("#authGate").classList.add("hidden");
     $("#paywallView").classList.add("hidden");
     $("#appShell").classList.remove("hidden");
+    syncInstallUI();
     if (!state.tendersLoaded) loadTenders(false);
   }
 
@@ -977,7 +981,10 @@
           "<h3>এক নজরে টেন্ডার পরিস্থিতি</h3>" +
           '<p>এলাকা: <b>' + esc(scopeLabel()) + "</b> · জেলার নামে ক্লিক করলে সেই জেলার টেন্ডার দেখাবে।</p>" +
         "</div>" +
-        '<button type="button" class="btn sm" data-dash-refresh="1">🔄 রিফ্রেশ</button>' +
+        '<div class="dash-actions">' +
+          (!isStandalone() ? '<button type="button" class="btn sm" data-install-app="1">📲 অ্যাপ ইনস্টল</button>' : "") +
+          '<button type="button" class="btn sm" data-dash-refresh="1">🔄 রিফ্রেশ</button>' +
+        "</div>" +
       "</div>" +
       kpis +
       '<div class="dash-grid">' +
@@ -1347,6 +1354,90 @@
     $("#demoBanner").style.display = (!any || readJSON(STORE_DEMO_HIDE, false)) ? "none" : "";
   }
 
+  /* ---------- PWA install ---------- */
+  function isStandalone() {
+    try {
+      if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) return true;
+    } catch (e) {}
+    return window.navigator.standalone === true;
+  }
+  function installDismissed() {
+    var t = Number(readJSON(STORE_INSTALL_HIDE, 0)) || 0;
+    return t > 0 && (Date.now() - t) < 7 * 86400000;
+  }
+  function hideInstallBanner() {
+    var b = $("#installBanner");
+    if (b) b.style.display = "none";
+  }
+  function syncInstallUI() {
+    var standalone = isStandalone();
+    var shell = $("#appShell");
+    var show = !standalone && !installDismissed() && !!shell && !shell.classList.contains("hidden");
+    var b = $("#installBanner");
+    if (b) b.style.display = show ? "" : "none";
+    if (standalone) {
+      var hb = $("#installBtn");
+      if (hb) hb.classList.remove("show");
+    }
+    if (state.tendersLoaded) renderDashboard();
+  }
+  function openInstallHelp() {
+    var ua = navigator.userAgent || "";
+    var isAndroid = /Android/i.test(ua);
+    var isIOS = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+    var inApp = /FBAN|FBAV|FB_IAB|Instagram|Line\/|WhatsApp|Twitter/i.test(ua);
+    var steps;
+    if (isIOS) {
+      steps = '<ol class="install-steps">' +
+        "<li>এই সাইটটি <b>Safari</b> ব্রাউজারে খুলুন (Chrome-এ কাজ করবে না)।</li>" +
+        "<li>নিচের <b>Share (⬆️)</b> বোতামে চাপ দিন।</li>" +
+        "<li><b>Add to Home Screen</b> বেছে নিন।</li>" +
+        "<li><b>Add</b> চাপুন — হোম স্ক্রিনে <b>E solution.in</b> আইকন বসে যাবে।</li>" +
+        "</ol>";
+    } else if (isAndroid) {
+      steps = '<ol class="install-steps">' +
+        "<li>এই সাইটটি <b>Chrome</b> ব্রাউজারে খুলুন (হোয়াটসঅ্যাপ/ফেসবুকের ভেতরের ব্রাউজারে নয়)।</li>" +
+        "<li>উপরে ডানদিকে <b>⋮</b> (তিন ডট) চাপুন।</li>" +
+        "<li><b>Install app / অ্যাপ ইনস্টল করুন</b> বেছে নিন — না পেলে <b>Add to Home screen / হোম স্ক্রিনে যোগ করুন</b>।</li>" +
+        "<li><b>Install / Add</b> চাপুন — হোম স্ক্রিনে <b>E solution.in</b> আইকন বসে যাবে।</li>" +
+        "</ol>";
+    } else {
+      steps = '<ol class="install-steps">' +
+        "<li>এই সাইটটি <b>Chrome</b> বা <b>Edge</b> ব্রাউজারে খুলুন।</li>" +
+        "<li>অ্যাড্রেস বারের ডানদিকে <b>ইনস্টল আইকন</b> (⊕ / ছোট মনিটর চিহ্ন) চাপুন।</li>" +
+        "<li>না পেলে ব্রাউজার মেনু → <b>Install E solution.in</b> / <b>Apps → Install this site as an app</b>।</li>" +
+        "<li>ইনস্টল হলে অ্যাপটি আলাদা উইন্ডোতে ফুলস্ক্রিনে খুলবে।</li>" +
+        "</ol>";
+    }
+    var inAppNote = inApp
+      ? '<p class="install-warn">⚠️ আপনি এখন হোয়াটসঅ্যাপ/ফেসবুকের ভেতরের ব্রাউজারে আছেন। উপরে <b>⋮</b> চেপে <b>“Open in Chrome” / “Open in browser”</b> দিন, তারপর আবার ইনস্টল করুন।</p>'
+      : "";
+    $("#sheet").innerHTML = '' +
+      '<div class="sheet-head"><h2 id="mTitle">📲 অ্যাপ ইনস্টল করুন</h2>' +
+      '<button class="close" type="button" data-close aria-label="বন্ধ">✕</button></div>' +
+      '<p style="margin:0 0 8px;font-size:13px;color:#473930">E solution.in একটি PWA অ্যাপ — কোনো ডাউনলোড বা Play Store লাগবে না। হোম স্ক্রিনে আইকন বসিয়ে অ্যাপের মতো ব্যবহার করুন।</p>' +
+      inAppNote + steps +
+      '<div class="detail-actions"><button class="btn primary" type="button" data-close>ঠিক আছে</button></div>' +
+      '<p class="note">ইনস্টল করা অ্যাপ নিজে থেকেই আপডেট হয়। ইন্টারনেট থাকলেই নতুন টেন্ডার দেখতে পাবেন।</p>';
+    openModal();
+  }
+  function startInstall() {
+    if (isStandalone()) { toast("অ্যাপ ইতিমধ্যে ইনস্টল করা আছে ✅", "success"); return; }
+    if (!installPrompt) { openInstallHelp(); return; }
+    var p = installPrompt;
+    installPrompt = null;
+    try { p.prompt(); } catch (e) { openInstallHelp(); return; }
+    if (p.userChoice && typeof p.userChoice.then === "function") {
+      p.userChoice.then(function (res) {
+        if (res && res.outcome === "accepted") { hideInstallBanner(); }
+        else { toast("ইনস্টল বাতিল হয়েছে — আবার চেষ্টা করতে পারেন।"); }
+        syncInstallUI();
+      }).catch(function () { syncInstallUI(); });
+    } else {
+      syncInstallUI();
+    }
+  }
+
   /* ---------- data loading ---------- */
   function refreshMe() {
     return Cloud.getMe().then(function (data) {
@@ -1617,6 +1708,7 @@
         }
         var dop = e.target.closest("[data-dash-open]");
         if (dop) { openDetail(dop.getAttribute("data-dash-open")); return; }
+        if (e.target.closest("[data-install-app]")) { startInstall(); return; }
         if (e.target.closest("[data-alert-toggle]")) { toggleAlerts(); return; }
         var refresh = e.target.closest("[data-dash-refresh]");
         if (refresh) {
@@ -1724,20 +1816,28 @@
       });
     });
 
-    var deferredPrompt = null;
     window.addEventListener("beforeinstallprompt", function (e) {
       e.preventDefault();
-      deferredPrompt = e;
+      installPrompt = e;
       $("#installBtn").classList.add("show");
+      syncInstallUI();
     });
-    $("#installBtn").addEventListener("click", function () {
-      if (!deferredPrompt) { toast("ব্রাউজার মেনু → Add to Home screen"); return; }
-      deferredPrompt.prompt();
-      deferredPrompt.userChoice.then(function () { deferredPrompt = null; $("#installBtn").classList.remove("show"); });
-    });
+    $("#installBtn").addEventListener("click", function () { startInstall(); });
+    var installBannerBtn = $("#installBannerBtn");
+    if (installBannerBtn) installBannerBtn.addEventListener("click", function () { startInstall(); });
+    var closeInstall = $("#closeInstallBanner");
+    if (closeInstall) {
+      closeInstall.addEventListener("click", function () {
+        writeJSON(STORE_INSTALL_HIDE, Date.now());
+        hideInstallBanner();
+      });
+    }
     window.addEventListener("appinstalled", function () {
+      installPrompt = null;
       $("#installBtn").classList.remove("show");
-      toast("অ্যাপ ইনস্টল হয়েছে ✅");
+      hideInstallBanner();
+      toast("অ্যাপ ইনস্টল হয়েছে ✅", "success");
+      syncInstallUI();
     });
 
     document.addEventListener("visibilitychange", function () {
@@ -1758,6 +1858,7 @@
   function boot() {
     Cloud.configure(window.ES_SUPABASE || {});
     bindEvents();
+    syncInstallUI();
     renderDistricts();
     renderLocations();
     registerSw();
