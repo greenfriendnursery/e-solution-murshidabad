@@ -1,18 +1,18 @@
 /* E solution.in service worker */
-var CACHE = "esolution-v22";
+var CACHE = "esolution-v23";
 var SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=22",
-  "./app.js?v=22",
-  "./data.js?v=22",
-  "./supabase-config.js?v=22",
-  "./cloud.js?v=22",
+  "./styles.css?v=23",
+  "./app.js?v=23",
+  "./data.js?v=23",
+  "./supabase-config.js?v=23",
+  "./cloud.js?v=23",
   "./manifest.json",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./admin.html",
-  "./admin.js?v=22"
+  "./admin.js?v=23"
 ];
 
 self.addEventListener("install", function (e) {
@@ -68,6 +68,37 @@ self.addEventListener("fetch", function (e) {
         caches.open(CACHE).then(function (c) { c.put(req, copy); });
         return res;
       });
+    })
+  );
+});
+
+/* ---------- notifications (active fully once the site is served over HTTPS) ---------- */
+self.addEventListener("push", function (e) {
+  var data = {};
+  try { data = e.data ? e.data.json() : {}; } catch (err) {
+    try { data = { body: e.data ? e.data.text() : "" }; } catch (err2) { data = {}; }
+  }
+  var title = data.title || "🔔 E solution.in";
+  var opts = {
+    body: data.body || "নতুন টেন্ডার বা ডেডলাইনের আপডেট আছে।",
+    icon: "./icons/icon-192.png",
+    badge: "./icons/icon-192.png",
+    tag: data.tag || "es-push",
+    data: { url: data.url || "./" }
+  };
+  e.waitUntil(self.registration.showNotification(title, opts));
+});
+
+self.addEventListener("notificationclick", function (e) {
+  e.notification.close();
+  var target = (e.notification.data && e.notification.data.url) || "./";
+  e.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (list) {
+      for (var i = 0; i < list.length; i++) {
+        var c = list[i];
+        if (c.url && c.url.indexOf(self.location.origin) === 0 && "focus" in c) return c.focus();
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(target);
     })
   );
 });
