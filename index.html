@@ -15,7 +15,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="styles.css?v=23">
+<link rel="stylesheet" href="styles.css?v=24">
 </head>
 <body>
 
@@ -131,6 +131,16 @@
   </section>
 
   <main>
+    <div class="install-banner" id="installBanner" style="display:none">
+      <span class="ib-ico">📲</span>
+      <div class="ib-copy">
+        <b>অ্যাপ হিসেবে ইনস্টল করুন</b>
+        <small>হোম স্ক্রিনে আইকন বসবে, ফুলস্ক্রিনে খুলবে — আলাদা ডাউনলোড লাগবে না</small>
+      </div>
+      <button class="btn primary sm" id="installBannerBtn" type="button">ইনস্টল</button>
+      <button class="ib-x" id="closeInstallBanner" type="button" aria-label="বন্ধ">✕</button>
+    </div>
+
     <div class="demo-banner" id="demoBanner" style="display:none">
       <span>🧪</span>
       <div><b>ডেমো মোড:</b> নিচের টেন্ডারগুলো নমুনা, আসল নয়।</div>
@@ -202,9 +212,9 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="data.js?v=23"></script>
-<script src="supabase-config.js?v=23"></script>
-<script src="cloud.js?v=23"></script>
-<script src="app.js?v=23"></script>
+<script src="data.js?v=24"></script>
+<script src="supabase-config.js?v=24"></script>
+<script src="cloud.js?v=24"></script>
+<script src="app.js?v=24"></script>
 </body>
 </html>
