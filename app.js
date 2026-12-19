@@ -9,6 +9,7 @@
   var TYPE_BN = { block: "ব্লক", municipality: "পৌরসভা", department: "দপ্তর" };
   var STORE_SAVED = "es_saved_v1";
   var STORE_DEMO_HIDE = "es_demo_hidden_v1";
+  var STORE_ALERTS = "es_alerts_v1";
   var PAGE_SIZE = 60;
 
   var state = {
@@ -25,11 +26,17 @@
     tendersLoaded: false,
     tendersLoading: false,
     shown: PAGE_SIZE,
+    dashAllDistricts: false,
     q: "", type: "all", loc: "all", district: "all", sort: "closing", savedOnly: false
   };
 
   var saved = readJSON(STORE_SAVED, []);
   if (!Array.isArray(saved)) saved = [];
+
+  var alerts = readJSON(STORE_ALERTS, null);
+  if (!alerts || typeof alerts !== "object") alerts = {};
+  if (typeof alerts.enabled !== "boolean") alerts.enabled = false;
+  if (!alerts.deadlineNotified || typeof alerts.deadlineNotified !== "object") alerts.deadlineNotified = {};
 
   /* ---------- small helpers ---------- */
   function esc(v) {
@@ -744,6 +751,331 @@
     });
   }
 
+  /* ---------- share: WhatsApp + calendar (.ics reminder) ---------- */
+  function waMessage(t) {
+    var lines = [];
+    lines.push("📌 " + (t.title || "সরকারি টেন্ডার"));
+    if (t.org) lines.push("🏢 " + String(t.org).split("||")[0].trim());
+    lines.push("📍 " + locLabel(t));
+    lines.push("⏳ শেষ তারিখ: " + fmtDate(t.closingDate));
+    if (t.value != null && t.value !== "" && !isNaN(Number(t.value))) lines.push("💰 টেন্ডার মূল্য: " + money(t.value));
+    if (t.refNo) lines.push("🔎 রেফ: " + t.refNo);
+    lines.push("🔗 " + (t.sourceUrl || "https://wbtenders.gov.in/"));
+    lines.push("— E solution.in (সরকারি অ্যাপ নয়)");
+    return lines.join("\n");
+  }
+  function shareWhatsApp(id) {
+    var t = findTender(id);
+    if (!t) return;
+    var url = "https://wa.me/?text=" + encodeURIComponent(waMessage(t));
+    window.open(url, "_blank", "noopener");
+  }
+
+  function icsEsc(s) {
+    return String(s == null ? "" : s)
+      .replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n")
+      .replace(/,/g, "\\,").replace(/;/g, "\\;");
+  }
+  function icsFold(line) {
+    line = String(line || "");
+    var enc = window.TextEncoder ? new TextEncoder() : null;
+    var out = [], cur = "", curLen = 0;
+    for (var i = 0; i < line.length; i++) {
+      var ch = line.charAt(i);
+      var b = enc ? enc.encode(ch).length : 1;
+      if (curLen + b > 73 && cur.length) {
+        out.push(cur);
+        cur = " " + ch;
+        curLen = 1 + b;
+      } else {
+        cur += ch;
+        curLen += b;
+      }
+    }
+    if (cur) out.push(cur);
+    return out.join("\r\n");
+  }
+  function icsUtc(d) {
+    function p(n) { return (n < 10 ? "0" : "") + n; }
+    return d.getUTCFullYear() + p(d.getUTCMonth() + 1) + p(d.getUTCDate()) + "T" +
+      p(d.getUTCHours()) + p(d.getUTCMinutes()) + p(d.getUTCSeconds()) + "Z";
+  }
+  function icsDateOnly(d) {
+    function p(n) { return (n < 10 ? "0" : "") + n; }
+    return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate());
+  }
+  function buildTenderIcs(t) {
+    var raw = t.closingDate;
+    var isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(String(raw || ""));
+    var closing = new Date(raw);
+    if (isNaN(closing.getTime())) return "";
+    var desc = [];
+    if (t.org) desc.push("দপ্তর / সংস্থা: " + String(t.org).split("||")[0].trim());
+    if (t.refNo) desc.push("রেফারেন্স নং: " + t.refNo);
+    if (t.value != null && t.value !== "" && !isNaN(Number(t.value))) desc.push("টেন্ডার মূল্য: " + money(t.value));
+    desc.push("এলাকা: " + locLabel(t));
+    if (t.sourceUrl) desc.push("সোর্স: " + t.sourceUrl);
+    desc.push("E solution.in — সরকারি অ্যাপ নয়, তথ্য যাচাই করে বিড করুন।");
+    var now = new Date();
+    var lines = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//E solution.in//Tender Reminder//BN",
+      "CALSCALE:GREGORIAN",
+      "METHOD:PUBLISH",
+      "BEGIN:VEVENT",
+      "UID:" + icsEsc(String(t.id || Date.now())) + "@esolution.in",
+      "DTSTAMP:" + icsUtc(now)
+    ];
+    if (isDateOnly) {
+      var next = new Date(closing.getFullYear(), closing.getMonth(), closing.getDate() + 1);
+      lines.push("DTSTART;VALUE=DATE:" + icsDateOnly(closing));
+      lines.push("DTEND;VALUE=DATE:" + icsDateOnly(next));
+    } else {
+      var start = new Date(closing.getTime() - 30 * 60000);
+      lines.push("DTSTART:" + icsUtc(start));
+      lines.push("DTEND:" + icsUtc(closing));
+    }
+    lines.push("SUMMARY:" + icsEsc("টেন্ডার জমা দেওয়ার শেষ: " + (t.title || "সরকারি টেন্ডার")));
+    lines.push("DESCRIPTION:" + icsEsc(desc.join("\n")));
+    if (t.sourceUrl) lines.push("URL:" + String(t.sourceUrl).replace(/[\r\n]/g, ""));
+    lines.push("BEGIN:VALARM");
+    lines.push("TRIGGER:-P1D");
+    lines.push("ACTION:DISPLAY");
+    lines.push("DESCRIPTION:" + icsEsc("আগামীকাল টেন্ডার জমা দেওয়ার শেষ তারিখ: " + (t.title || "")));
+    lines.push("END:VALARM");
+    if (!isDateOnly) {
+      lines.push("BEGIN:VALARM");
+      lines.push("TRIGGER:-PT2H");
+      lines.push("ACTION:DISPLAY");
+      lines.push("DESCRIPTION:" + icsEsc("আর ২ ঘণ্টায় টেন্ডার জমা দেওয়ার শেষ সময়: " + (t.title || "")));
+      lines.push("END:VALARM");
+    }
+    lines.push("END:VEVENT");
+    lines.push("END:VCALENDAR");
+    return lines.map(icsFold).join("\r\n") + "\r\n";
+  }
+  function downloadTenderIcs(t) {
+    if (!t) return;
+    var ics = buildTenderIcs(t);
+    if (!ics) { toast("শেষ তারিখ পাওয়া যায়নি — ক্যালেন্ডারে যোগ করা গেল না।", "error"); return; }
+    var blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = "tender-reminder-" + String(t.id || "es").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40) + ".ics";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 5000);
+    toast("📅 ক্যালেন্ডার ফাইল (.ics) ডাউনলোড হয়েছে — খুলে ইভেন্ট সেভ করুন ✅", "success");
+  }
+
+  /* ---------- smart dashboard + alerts ---------- */
+  function scopeLabel() {
+    if (state.district === "all") return "সব জেলা";
+    if (state.district === "statewide") return "রাজ্যব্যাপী / অন্যান্য";
+    return districtBn(state.district) || state.district;
+  }
+  function inDistrictScope(t, scope) {
+    if (scope === "all") return true;
+    if (scope === "statewide") return districtOf(t) === "";
+    return districtOf(t) === scope;
+  }
+  function fmtCompactMoney(n) {
+    n = Number(n) || 0;
+    if (n >= 1e7) return "₹" + (n / 1e7).toLocaleString("en-IN", { maximumFractionDigits: 1 }) + " কোটি";
+    if (n >= 1e5) return "₹" + (n / 1e5).toLocaleString("en-IN", { maximumFractionDigits: 1 }) + " লক্ষ";
+    return money(n);
+  }
+  function fmtNum(n) { return Number(n || 0).toLocaleString("en-IN"); }
+  function alertsSupported() { return !!(window.isSecureContext && "Notification" in window); }
+  function alertStatusText() {
+    if (!alertsSupported()) return "🔒 সাইট এখনো HTTP-তে চলছে — HTTPS চালু হলেই নতুন টেন্ডার ও ডেডলাইন অ্যালার্ট চালানো যাবে।";
+    if (Notification.permission === "denied") return "ব্রাউজারে নোটিফিকেশন ব্লক করা আছে — ঠিকানা বারের সাইট সেটিংস থেকে অনুমতি দিন।";
+    if (alerts.enabled && Notification.permission === "granted") return "চালু আছে ✅ নতুন টেন্ডার যোগ হলে বা সেভ করা টেন্ডারের শেষ তারিখ ঘনিয়ে এলে জানাবে (অ্যাপ চালু থাকলে)।";
+    return "নতুন টেন্ডার ও সেভ করা টেন্ডারের শেষ তারিখের রিমাইন্ডার পেতে চালু করুন — ব্রাউজারের অনুমতি লাগবে।";
+  }
+  function alertBtnLabel() {
+    if (!alertsSupported()) return "🔒 অ্যালার্ট চালু করুন";
+    if (alerts.enabled && Notification.permission === "granted") return "🔕 বন্ধ করুন";
+    return "🔔 অ্যালার্ট চালু করুন";
+  }
+  function renderDashboard() {
+    var el = $("#dashboard");
+    if (!el) return;
+    var all = state.tenders || [];
+    var scope = state.district;
+    var now = Date.now(), weekAgo = now - 7 * 86400000;
+    var active = 0, soon = 0, week = 0, knownVal = 0, totalVal = 0;
+    var upcoming = [];
+    all.forEach(function (t) {
+      if (!inDistrictScope(t, scope)) return;
+      var d = daysLeft(t.closingDate);
+      if (d != null && d >= 0) {
+        active++;
+        if (d <= 7) soon++;
+        if (t.value != null && t.value !== "" && !isNaN(Number(t.value))) {
+          knownVal++;
+          totalVal += Number(t.value);
+        }
+        upcoming.push({ t: t, d: d });
+      }
+      var pub = Date.parse(t.publishDate || t.addedAt || "");
+      if (!isNaN(pub) && pub >= weekAgo && pub <= now + 86400000) week++;
+    });
+    upcoming.sort(function (a, b) { return new Date(a.t.closingDate || 0) - new Date(b.t.closingDate || 0); });
+
+    var counts = {};
+    all.forEach(function (t) {
+      var d = daysLeft(t.closingDate);
+      if (d == null || d < 0) return;
+      var id = districtOf(t);
+      if (!id) return;
+      counts[id] = (counts[id] || 0) + 1;
+    });
+    var distList = Object.keys(counts).map(function (id) {
+      return { id: id, name: districtBn(id) || id, count: counts[id] };
+    }).sort(function (a, b) { return b.count - a.count || a.name.localeCompare(b.name, "bn"); });
+    var maxCount = distList.length ? distList[0].count : 1;
+    var showDist = state.dashAllDistricts ? distList : distList.slice(0, 10);
+    var barsHtml = showDist.map(function (x) {
+      var pct = Math.max(4, Math.round((x.count / maxCount) * 100));
+      return '<button type="button" class="dash-bar-row' + (scope === x.id ? " active" : "") + '" data-dash-district="' + esc(x.id) + '" title="' + esc(x.name) + ' জেলার টেন্ডার দেখুন">' +
+        '<span class="dash-bar-name">' + esc(x.name) + "</span>" +
+        '<span class="dash-bar-track"><i style="width:' + pct + '%"></i></span>' +
+        "<b>" + fmtNum(x.count) + "</b>" +
+      "</button>";
+    }).join("");
+    if (distList.length > 10) {
+      barsHtml += '<button type="button" class="dash-more" data-dash-more="1">' +
+        (state.dashAllDistricts ? "▲ কম দেখান" : "▼ আরও " + (distList.length - 10) + "টি জেলা দেখুন") + "</button>";
+    }
+    if (!barsHtml) barsHtml = '<p class="muted-text">এখনো কোনো চলমান টেন্ডার নেই।</p>';
+
+    var dueHtml = upcoming.slice(0, 5).map(function (x) {
+      var t = x.t;
+      return '<button type="button" class="dash-due-row" data-dash-open="' + esc(t.id) + '">' +
+        '<span class="dash-due-main"><b>' + esc(t.title) + "</b><small>" + esc(locLabel(t)) + " · " + esc(fmtDate(t.closingDate)) + "</small></span>" +
+        dueBadge(t.closingDate) +
+      "</button>";
+    }).join("");
+    if (!dueHtml) dueHtml = '<p class="muted-text">এই এলাকায় এখন কোনো চলমান টেন্ডার নেই।</p>';
+
+    var kpis = "" +
+      '<div class="dash-kpis">' +
+        '<div class="dash-kpi"><small>চলমান টেন্ডার · ' + esc(scopeLabel()) + "</small><b>" + fmtNum(active) + "</b></div>" +
+        '<div class="dash-kpi warn"><small>আগামী ৭ দিনে শেষ</small><b>' + fmtNum(soon) + "</b></div>" +
+        '<div class="dash-kpi"><small>গত ৭ দিনে প্রকাশিত</small><b>' + fmtNum(week) + "</b></div>" +
+        '<div class="dash-kpi"><small>মোট মূল্য' + (knownVal ? " (" + fmtNum(knownVal) + "টিতে)" : "") + "</small><b>" + (totalVal ? fmtCompactMoney(totalVal) : "—") + "</b></div>" +
+      "</div>";
+
+    el.innerHTML = "" +
+      '<div class="dash-head">' +
+        "<div>" +
+          '<span class="pill-badge dash-pill">📊 স্মার্ট ড্যাশবোর্ড</span>' +
+          "<h3>এক নজরে টেন্ডার পরিস্থিতি</h3>" +
+          '<p>এলাকা: <b>' + esc(scopeLabel()) + "</b> · জেলার নামে ক্লিক করলে সেই জেলার টেন্ডার দেখাবে।</p>" +
+        "</div>" +
+        '<button type="button" class="btn sm" data-dash-refresh="1">🔄 রিফ্রেশ</button>' +
+      "</div>" +
+      kpis +
+      '<div class="dash-grid">' +
+        '<div class="dash-panel"><h4>🗺️ জেলাভিত্তিক চলমান টেন্ডার</h4><div class="dash-bars">' + barsHtml + "</div></div>" +
+        '<div class="dash-panel"><h4>⏳ শেষ হওয়ার পথে (সবচেয়ে আগে)</h4><div class="dash-deadlines">' + dueHtml + "</div></div>" +
+      "</div>" +
+      '<div class="dash-panel dash-alert">' +
+        "<div><h4>🔔 নতুন টেন্ডার ও ডেডলাইন অ্যালার্ট</h4><p>" + esc(alertStatusText()) + "</p></div>" +
+        '<button type="button" class="btn ' + (alerts.enabled && alertsSupported() ? "" : "primary") + ' sm" data-alert-toggle="1">' + alertBtnLabel() + "</button>" +
+      "</div>";
+  }
+
+  function notifyUser(title, body) {
+    if (!alertsSupported() || Notification.permission !== "granted") return;
+    var opts = {
+      body: body || "",
+      icon: "icons/icon-192.png",
+      badge: "icons/icon-192.png",
+      tag: "es-alert-" + Date.now(),
+      data: { url: "./" }
+    };
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+        navigator.serviceWorker.ready.then(function (reg) { return reg.showNotification(title, opts); }).catch(function () {
+          try { new Notification(title, opts); } catch (e) {}
+        });
+      } else {
+        new Notification(title, opts);
+      }
+    } catch (e) {}
+  }
+  function finishEnableAlerts(perm) {
+    if (perm !== "granted") { toast("নোটিফিকেশনের অনুমতি দেওয়া হয়নি।", "error"); return; }
+    alerts.enabled = true;
+    alerts.lastCheck = Date.now();
+    alerts.deadlineNotified = {};
+    writeJSON(STORE_ALERTS, alerts);
+    renderDashboard();
+    notifyUser("🔔 E solution.in অ্যালার্ট চালু", "নতুন টেন্ডার ও সেভ করা টেন্ডারের ডেডলাইন রিমাইন্ডার এখন চালু আছে।");
+    toast("🔔 অ্যালার্ট চালু হয়েছে ✅", "success");
+  }
+  function toggleAlerts() {
+    if (!alertsSupported()) {
+      toast("🔒 এই ফিচার HTTPS-এ কাজ করে — সাইট এখনো HTTP-তে চলছে, HTTPS চালু হলেই অ্যালার্ট চালানো যাবে।", "error");
+      return;
+    }
+    if (alerts.enabled && Notification.permission === "granted") {
+      alerts.enabled = false;
+      writeJSON(STORE_ALERTS, alerts);
+      renderDashboard();
+      toast("🔕 অ্যালার্ট বন্ধ হয়েছে");
+      return;
+    }
+    if (Notification.permission === "denied") {
+      toast("ব্রাউজারে নোটিফিকেশন ব্লক করা আছে — ঠিকানা বারের সাইট সেটিংস থেকে অনুমতি দিন।", "error");
+      return;
+    }
+    var ask = Notification.requestPermission();
+    if (ask && typeof ask.then === "function") {
+      ask.then(function (perm) { finishEnableAlerts(perm); });
+    } else {
+      Notification.requestPermission(function (perm) { finishEnableAlerts(perm); });
+    }
+  }
+  function checkAlerts() {
+    if (!alerts.enabled || !alertsSupported() || Notification.permission !== "granted") return;
+    var now = Date.now();
+    var last = Number(alerts.lastCheck) || 0;
+    if (!last) { alerts.lastCheck = now; writeJSON(STORE_ALERTS, alerts); return; }
+    var scope = state.district || "all";
+    var fresh = [];
+    (state.tenders || []).forEach(function (t) {
+      if (!inDistrictScope(t, scope)) return;
+      var ts = Date.parse(t.publishDate || "");
+      if (!isNaN(ts) && ts > last && ts <= now + 10 * 60000) fresh.push({ t: t, ts: ts });
+    });
+    fresh.sort(function (a, b) { return b.ts - a.ts; });
+    if (fresh.length) {
+      var titles = fresh.slice(0, 2).map(function (x) { return x.t.title; }).join(" · ");
+      if (fresh.length > 2) titles += " সহ আরও " + (fresh.length - 2) + "টি";
+      notifyUser("🆕 " + scopeLabel() + " — " + fresh.length + "টি নতুন টেন্ডার", titles.slice(0, 220));
+    }
+    var notified = alerts.deadlineNotified || {};
+    saved.forEach(function (id) {
+      var t = findTender(id);
+      if (!t) return;
+      var d = daysLeft(t.closingDate);
+      if (d == null || d < 0 || d > 2) return;
+      var key = id + "|" + (t.closingDate || "");
+      if (notified[key]) return;
+      notified[key] = now;
+      notifyUser("⏳ শেষ তারিখ ঘনিয়ে এসেছে", t.title + " — " + fmtDate(t.closingDate));
+    });
+    alerts.deadlineNotified = notified;
+    alerts.lastCheck = now;
+    writeJSON(STORE_ALERTS, alerts);
+  }
+
   /* ---------- render: stats / filters / list ---------- */
   function renderStats() {
     var active = 0, soon = 0;
@@ -760,6 +1092,7 @@
     $("#statActive").textContent = active;
     $("#statSoon").textContent = soon;
     $("#statAreas").textContent = areas || (window.DISTRICTS || []).length || 22;
+    renderDashboard();
   }
 
   function renderDistricts() {
@@ -947,6 +1280,8 @@
           : '<a class="btn gold" href="' + esc(source) + '" target="_blank" rel="noopener">🌐 অফিসিয়াল সাইটে দেখুন</a>') +
         '<button class="btn" type="button" data-save="' + esc(t.id) + '">' + (isSaved ? "🔖 সেভড" : "🔖 সেভ করুন") + "</button>" +
         '<button class="btn" type="button" data-share="' + esc(t.id) + '">📤 শেয়ার</button>' +
+        '<button class="btn wa" type="button" data-wa="' + esc(t.id) + '">💬 হোয়াটসঅ্যাপে পাঠান</button>' +
+        '<button class="btn" type="button" data-ics="' + esc(t.id) + '">📅 ক্যালেন্ডার রিমাইন্ডার (.ics)</button>' +
       "</div>" +
       '<p class="note">⚠️ এটি সরকারি অ্যাপ নয়। বিড করার আগে অবশ্যই <a href="' + esc(source) + '" target="_blank" rel="noopener">সরকারি পোর্টালে</a> তথ্য মিলিয়ে নিন।</p>';
     openModal();
@@ -1054,6 +1389,7 @@
       renderLocations();
       renderList();
       syncDemoBanner();
+      checkAlerts();
       if (silent && prevCount > 0 && list.length > prevCount) toast("🆕 নতুন টেন্ডার যোগ হয়েছে");
       return list;
     }).catch(function (err) {
@@ -1066,6 +1402,7 @@
         renderLocations();
         renderList();
         syncDemoBanner();
+        checkAlerts();
       }
       if (!silent) toast(Cloud.errorMessage(err), "error");
     });
@@ -1252,6 +1589,44 @@
         state.loc = "all";
         renderLocations();
         resetList();
+        renderDashboard();
+      });
+    }
+    var dashEl = $("#dashboard");
+    if (dashEl) {
+      dashEl.addEventListener("click", function (e) {
+        var dbar = e.target.closest("[data-dash-district]");
+        if (dbar) {
+          state.district = dbar.getAttribute("data-dash-district");
+          state.loc = "all";
+          state.savedOnly = false;
+          var dsel = $("#districtFilter");
+          if (dsel) dsel.value = state.district;
+          $$(".bottomnav button").forEach(function (x) { x.classList.toggle("active", x.getAttribute("data-nav") === "list"); });
+          renderLocations();
+          resetList();
+          renderDashboard();
+          var tb = $(".toolbar");
+          if (tb) tb.scrollIntoView({ behavior: "smooth", block: "start" });
+          return;
+        }
+        if (e.target.closest("[data-dash-more]")) {
+          state.dashAllDistricts = !state.dashAllDistricts;
+          renderDashboard();
+          return;
+        }
+        var dop = e.target.closest("[data-dash-open]");
+        if (dop) { openDetail(dop.getAttribute("data-dash-open")); return; }
+        if (e.target.closest("[data-alert-toggle]")) { toggleAlerts(); return; }
+        var refresh = e.target.closest("[data-dash-refresh]");
+        if (refresh) {
+          if (state.tendersLoading) return;
+          toast("🔄 টেন্ডার তালিকা রিফ্রেশ হচ্ছে…");
+          loadTenders(true).then(function () {
+            renderDashboard();
+            if (state.tendersLoaded) toast("✅ রিফ্রেশ সম্পন্ন — " + fmtNum((state.tenders || []).length) + "টি টেন্ডার আপডেট হয়েছে");
+          });
+        }
       });
     }
     $("#sortBy").addEventListener("change", function (e) {
@@ -1275,6 +1650,10 @@
       if (save) { toggleSave(save.getAttribute("data-save")); return; }
       var share = e.target.closest("[data-share]");
       if (share) { shareTender(share.getAttribute("data-share")); return; }
+      var wa = e.target.closest("[data-wa]");
+      if (wa) { shareWhatsApp(wa.getAttribute("data-wa")); return; }
+      var ics = e.target.closest("[data-ics]");
+      if (ics) { downloadTenderIcs(findTender(ics.getAttribute("data-ics"))); return; }
       var accountDocs = e.target.closest("[data-account-docs]");
       if (accountDocs) {
         openDocs();
