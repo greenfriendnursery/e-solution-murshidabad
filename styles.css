@@ -605,3 +605,11 @@ td code{background:#fff4e8;color:#9a3412;padding:2px 6px;border-radius:6px;font-
   .upi-qr-box{width:190px}
   .upi-qr-side{align-items:center;text-align:center}
 }
+
+/* ============ v28: কাজের নাম / স্কিম (work description) ============ */
+.sheet-title-wrap{flex:1;min-width:0}
+.sheet-sub{margin:3px 0 0;font-size:12px;font-weight:700;color:var(--muted);line-height:1.5;word-break:break-word}
+.detail-grid .box.wide{grid-column:1/-1}
+.detail-grid .box.scheme-box{background:#f0fdf4;border-color:#bbf7d0}
+.detail-grid .box.scheme-box small{color:#166534}
+.detail-grid .box.scheme-box b{display:block;font-size:14px;line-height:1.55;color:#14532d}
