@@ -12,6 +12,8 @@
   var STORE_DEMO_HIDE = "es_demo_hidden_v1";
   var STORE_ALERTS = "es_alerts_v1";
   var STORE_INSTALL_HIDE = "es_install_hide_v1";
+  var STORE_AREA = "es_my_area_v1";
+  var savedAreaMeta = {};
   var PAGE_SIZE = 60;
 
   var installPrompt = null;
@@ -478,6 +480,230 @@
       "</tbody></table>";
   }
 
+  /* ---------- UPI QR (self-contained encoder: byte mode, ECC M, versions 1-10, mask 0) ---------- */
+  function qrEncode(text) {
+    function utf8(str) {
+      var out = [];
+      for (var i = 0; i < str.length; i++) {
+        var c = str.charCodeAt(i);
+        if (c < 0x80) out.push(c);
+        else if (c < 0x800) { out.push(0xC0 | (c >> 6), 0x80 | (c & 63)); }
+        else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < str.length) {
+          var c2 = str.charCodeAt(++i);
+          var cp = 0x10000 + ((c - 0xD800) << 10) + (c2 - 0xDC00);
+          out.push(0xF0 | (cp >> 18), 0x80 | ((cp >> 12) & 63), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+        } else { out.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63)); }
+      }
+      return out;
+    }
+    var SPEC = [null,
+      { tot: 26, ec: 10, blk: 1 }, { tot: 44, ec: 16, blk: 1 }, { tot: 70, ec: 26, blk: 1 },
+      { tot: 100, ec: 36, blk: 2 }, { tot: 134, ec: 48, blk: 2 }, { tot: 172, ec: 64, blk: 4 },
+      { tot: 196, ec: 72, blk: 4 }, { tot: 242, ec: 88, blk: 4 }, { tot: 292, ec: 110, blk: 5 },
+      { tot: 346, ec: 130, blk: 5 }
+    ];
+    var bytes = utf8(String(text == null ? "" : text));
+    var ver = 0, v;
+    for (v = 1; v <= 10; v++) {
+      var capBits = (SPEC[v].tot - SPEC[v].ec) * 8 - 4 - (v < 10 ? 8 : 16);
+      if (bytes.length * 8 <= capBits) { ver = v; break; }
+    }
+    if (!ver) return null;
+    var spec = SPEC[ver];
+    var dataTotal = spec.tot - spec.ec;
+    var bits = [];
+    function pushBits(val, len) { for (var i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); }
+    pushBits(4, 4);
+    pushBits(bytes.length, ver < 10 ? 8 : 16);
+    for (var bi = 0; bi < bytes.length; bi++) pushBits(bytes[bi], 8);
+    var maxBits = dataTotal * 8;
+    var term = Math.min(4, maxBits - bits.length);
+    for (var t = 0; t < term; t++) bits.push(0);
+    while (bits.length % 8) bits.push(0);
+    var dataCw = [];
+    for (var i = 0; i < bits.length; i += 8) {
+      var b8 = 0;
+      for (var j = 0; j < 8; j++) b8 = (b8 << 1) | bits[i + j];
+      dataCw.push(b8);
+    }
+    var pads = [0xEC, 0x11], pi = 0;
+    while (dataCw.length < dataTotal) dataCw.push(pads[pi++ % 2]);
+
+    // GF(256)
+    var EXP = [], LOG = [], x = 1;
+    for (var gi = 0; gi < 255; gi++) { EXP[gi] = x; LOG[x] = gi; x <<= 1; if (x & 0x100) x ^= 0x11D; }
+    for (gi = 255; gi < 512; gi++) EXP[gi] = EXP[gi - 255];
+    function gmul(a, b) { return (a && b) ? EXP[LOG[a] + LOG[b]] : 0; }
+
+    var ecLen = spec.ec / spec.blk;
+    var gen = [1];
+    for (i = 0; i < ecLen; i++) {
+      var next = [];
+      for (j = 0; j <= gen.length; j++) next.push(0);
+      for (j = 0; j < gen.length; j++) {
+        next[j] ^= gen[j];
+        next[j + 1] ^= gmul(gen[j], EXP[i]);
+      }
+      gen = next;
+    }
+    function rsEc(data) {
+      var rem = data.slice();
+      for (i = 0; i < ecLen; i++) rem.push(0);
+      for (i = 0; i < data.length; i++) {
+        var factor = rem[i];
+        if (!factor) continue;
+        for (j = 1; j <= ecLen; j++) rem[i + j] ^= gmul(gen[j], factor);
+      }
+      return rem.slice(data.length);
+    }
+
+    var blkCount = spec.blk;
+    var shortLen = Math.floor(dataTotal / blkCount);
+    var numLong = dataTotal % blkCount;
+    var blocks = [], ecs = [], off = 0;
+    for (var bk = 0; bk < blkCount; bk++) {
+      var blen = shortLen + (bk >= blkCount - numLong ? 1 : 0);
+      var blkData = dataCw.slice(off, off + blen);
+      off += blen;
+      blocks.push(blkData);
+      ecs.push(rsEc(blkData));
+    }
+    var cw = [];
+    var maxLen = shortLen + (numLong ? 1 : 0);
+    for (i = 0; i < maxLen; i++) for (bk = 0; bk < blkCount; bk++) if (i < blocks[bk].length) cw.push(blocks[bk][i]);
+    for (i = 0; i < ecLen; i++) for (bk = 0; bk < blkCount; bk++) cw.push(ecs[bk][i]);
+
+    // matrix
+    var size = ver * 4 + 17;
+    var mat = [], func = [];
+    for (var r = 0; r < size; r++) {
+      mat.push([]); func.push([]);
+      for (var c = 0; c < size; c++) { mat[r].push(0); func[r].push(false); }
+    }
+    function setF(rr, cc, val) {
+      if (rr < 0 || cc < 0 || rr >= size || cc >= size) return;
+      mat[rr][cc] = val ? 1 : 0; func[rr][cc] = true;
+    }
+    // finder patterns + separators
+    var fpos = [[0, 0], [0, size - 7], [size - 7, 0]];
+    for (var f = 0; f < 3; f++) {
+      for (r = -1; r <= 7; r++) for (c = -1; c <= 7; c++) {
+        var dark = (r >= 0 && r <= 6 && (c === 0 || c === 6)) || (c >= 0 && c <= 6 && (r === 0 || r === 6)) || (r >= 2 && r <= 4 && c >= 2 && c <= 4);
+        setF(fpos[f][0] + r, fpos[f][1] + c, dark);
+      }
+    }
+    // timing
+    for (r = 8; r < size - 8; r++) { setF(r, 6, r % 2 === 0); setF(6, r, r % 2 === 0); }
+    // alignment
+    if (ver >= 2) {
+      var posCount = Math.floor(ver / 7) + 2;
+      var intervals = Math.ceil((size - 13) / (2 * posCount - 2)) * 2;
+      var coords = [size - 7];
+      for (i = 1; i < posCount - 1; i++) coords[i] = coords[i - 1] - intervals;
+      coords.push(6); coords.reverse();
+      for (i = 0; i < coords.length; i++) for (j = 0; j < coords.length; j++) {
+        if ((i === 0 && j === 0) || (i === 0 && j === coords.length - 1) || (i === coords.length - 1 && j === 0)) continue;
+        for (r = -2; r <= 2; r++) for (c = -2; c <= 2; c++) {
+          setF(coords[i] + r, coords[j] + c, Math.abs(r) === 2 || Math.abs(c) === 2 || (r === 0 && c === 0));
+        }
+      }
+    }
+    // format info (ECC M -> ecBits 0, mask 0)
+    function bchDigit(d) { var n = 0; while (d) { n++; d >>>= 1; } return n; }
+    var d15 = 0 << 10;
+    while (bchDigit(d15) - 11 >= 0) d15 ^= (0x537 << (bchDigit(d15) - 11));
+    var fmt = ((0 << 10) | d15) ^ 0x5412;
+    for (i = 0; i < 15; i++) {
+      var fm = ((fmt >> i) & 1) === 1;
+      var vr = i < 6 ? i : (i < 8 ? i + 1 : size - 15 + i);
+      setF(vr, 8, fm);
+      var hc = i < 8 ? size - i - 1 : (i === 8 ? 7 : 14 - i);
+      setF(8, hc, fm);
+    }
+    setF(size - 8, 8, true);
+    // version info
+    if (ver >= 7) {
+      var d18 = ver << 12;
+      while (bchDigit(d18) - 13 >= 0) d18 ^= (0x1F25 << (bchDigit(d18) - 13));
+      var vbits = (ver << 12) | d18;
+      for (i = 0; i < 18; i++) {
+        var vm = ((vbits >> i) & 1) === 1;
+        var r1 = Math.floor(i / 3), c1 = size - 11 + (i % 3);
+        setF(r1, c1, vm);
+        setF(c1, r1, vm);
+      }
+    }
+    // data placement (zigzag) + mask 0
+    var byteIdx = 0, bitIdx = 7, inc = -1, row = size - 1;
+    for (var col = size - 1; col > 0; col -= 2) {
+      if (col === 6) col--;
+      while (true) {
+        for (var cc = 0; cc < 2; cc++) {
+          var rr = row, cx = col - cc;
+          if (!func[rr][cx]) {
+            var bit = 0;
+            if (byteIdx < cw.length) bit = (cw[byteIdx] >>> bitIdx) & 1;
+            bitIdx--;
+            if (bitIdx === -1) { byteIdx++; bitIdx = 7; }
+            if (((rr + cx) % 2) === 0) bit ^= 1;
+            mat[rr][cx] = bit;
+          }
+        }
+        row += inc;
+        if (row < 0 || row >= size) { row -= inc; inc = -inc; break; }
+      }
+    }
+    return { version: ver, size: size, matrix: mat };
+  }
+  function qrSvg(text, opts) {
+    opts = opts || {};
+    var q = qrEncode(text);
+    if (!q) return "";
+    var quiet = opts.quiet == null ? 4 : opts.quiet;
+    var n = q.size + quiet * 2;
+    var d = [];
+    for (var r = 0; r < q.size; r++) {
+      var c = 0;
+      while (c < q.size) {
+        if (q.matrix[r][c]) {
+          var start = c;
+          while (c < q.size && q.matrix[r][c]) c++;
+          d.push("M" + (start + quiet) + " " + (r + quiet) + "h" + (c - start) + "v1h-" + (c - start) + "z");
+        } else c++;
+      }
+    }
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + n + " " + n + '" shape-rendering="crispEdges" role="img" aria-label="UPI QR">' +
+      '<rect width="' + n + '" height="' + n + '" fill="#fff"/><path d="' + d.join("") + '" fill="#111"/></svg>';
+  }
+  function upiPlanById(id) {
+    var plans = activePlans();
+    for (var i = 0; i < plans.length; i++) if (String(plans[i].id) === String(id)) return plans[i];
+    return planById(id);
+  }
+  function upiPayUri(amount) {
+    var pa = setting("admin_upi_id", "yourupi@okaxis");
+    var pn = setting("admin_upi_name", "E solution.in");
+    var num = Number(amount);
+    var am = (amount != null && amount !== "" && isFinite(num) && num > 0) ? String(num) : "";
+    return "upi://pay?pa=" + encodeURIComponent(pa) + "&pn=" + encodeURIComponent(pn) +
+      (am ? "&am=" + encodeURIComponent(am) : "") + "&cu=INR&tn=" + encodeURIComponent("E solution.in Subscription");
+  }
+  function updatePayQr() {
+    var box = $("#payQrBox");
+    if (!box) return;
+    var sel = $("#paymentPlanSelect");
+    var plan = sel ? upiPlanById(sel.value) : null;
+    var amt = plan ? plan.price_inr : null;
+    var uri = upiPayUri(amt);
+    box.innerHTML = qrSvg(uri);
+    var planEl = $("#payQrPlan");
+    if (planEl) planEl.textContent = plan ? (plan.name_bn || plan.name) + (plan.duration_days ? " · " + durationLabel(plan.duration_days) : "") : "";
+    var amtEl = $("#payQrAmount");
+    if (amtEl) amtEl.textContent = amt != null && amt !== "" ? money(amt) : "—";
+    var open = $("#payQrOpen");
+    if (open) open.setAttribute("href", uri);
+  }
+
   function buildPaywallHTML(manage) {
     var u = state.user;
     var plans = activePlans();
@@ -548,6 +774,16 @@
             '<div class="upi-detail"><span>UPI ID:</span><strong id="payUpiId">' + esc(upi) + '</strong>' +
               '<button type="button" class="btn sm" id="copyUpiBtn" data-copy-upi="1">কপি</button></div>' +
             '<div class="upi-detail"><span>পেমেন্ট নাম:</span><strong id="payUpiName">' + esc(upiName) + "</strong></div>" +
+            '<div class="upi-qr-wrap">' +
+              '<div class="upi-qr-box" id="payQrBox" aria-label="UPI পেমেন্ট QR কোড"></div>' +
+              '<div class="upi-qr-side">' +
+                '<span class="upi-qr-label">QR স্ক্যান করে পেমেন্ট করুন</span>' +
+                '<div class="upi-qr-plan" id="payQrPlan"></div>' +
+                '<div class="upi-qr-amt">পরিমাণ: <b id="payQrAmount">—</b></div>' +
+                '<a class="btn sm" id="payQrOpen" href="#">📲 UPI অ্যাপে খুলুন</a>' +
+                '<small class="muted-text">PhonePe / GPay / Paytm দিয়ে স্ক্যান করুন। টাকা কাটার পর নিচে UTR ও স্ক্রিনশট জমা দিন।</small>' +
+              "</div>" +
+            "</div>" +
             '<p class="muted-text" id="payInstructions">' + esc(instructions) + "</p>" +
             '<div id="paywallPlansPreview" class="mini-plans">' + (miniPlans || '<p class="muted-text">প্ল্যান লোড হয়নি।</p>') + "</div>" +
           "</div>" +
@@ -573,6 +809,11 @@
       "</div>";
   }
   function bindPaywallCopy() {
+    var planSel = $("#paymentPlanSelect");
+    if (planSel) {
+      planSel.addEventListener("change", updatePayQr);
+      updatePayQr();
+    }
     var btn = $("#copyUpiBtn");
     if (!btn) return;
     btn.addEventListener("click", function () {
@@ -1247,7 +1488,7 @@
     sel.classList.toggle("on", sel.value !== "all");
   }
 
-  function fillPlaceSelect(sel, allLabel, items, currentVal, resetFn) {
+  function fillPlaceSelect(sel, allLabel, items, currentVal, resetFn, keep) {
     if (!sel) return;
     var html = '<option value="all">' + esc(allLabel) + "</option>";
     var found = false;
@@ -1255,11 +1496,89 @@
       if (it.key === currentVal) found = true;
       html += '<option value="' + esc(it.key) + '">' + esc(it.name) + " (" + it.count + ")</option>";
     });
+    if (keep && currentVal !== "all" && !found) {
+      sel.innerHTML = html + '<option value="' + esc(currentVal) + '">…</option>';
+      sel.value = currentVal;
+      sel.disabled = true;
+      sel.classList.add("on");
+      return;
+    }
     sel.innerHTML = html;
     sel.disabled = items.length === 0;
     if (items.length && found) sel.value = currentVal;
     else { sel.value = "all"; if (currentVal !== "all") resetFn("all"); }
     sel.classList.toggle("on", sel.value !== "all");
+  }
+
+  /* "আমার এলাকা" — remembered location filter (localStorage) */
+  function savedArea() {
+    var a = readJSON(STORE_AREA, null);
+    if (!a || typeof a !== "object" || !a.district || a.district === "all") return null;
+    var ok = a.district === "statewide" || (window.DISTRICTS || []).some(function (d) { return d[0] === a.district; });
+    if (!ok) return null;
+    return {
+      district: String(a.district),
+      block: a.block && a.block !== "all" ? String(a.block) : "all",
+      panchayat: a.panchayat && a.panchayat !== "all" ? String(a.panchayat) : "all",
+      municipality: a.municipality && a.municipality !== "all" ? String(a.municipality) : "all",
+      names: a.names && typeof a.names === "object" ? a.names : {}
+    };
+  }
+  function restoreArea() {
+    var a = savedArea();
+    if (!a) return;
+    state.district = a.district;
+    state.block = a.block;
+    state.panchayat = a.panchayat;
+    state.municipality = a.municipality;
+    savedAreaMeta = a.names;
+  }
+  function placeNameFromIdx(map, bucketKey, key, fallback) {
+    var bucket = map && map[bucketKey];
+    if (bucket && bucket[key] && bucket[key].name) return bucket[key].name;
+    return fallback || key;
+  }
+  function syncArea() {
+    var bar = $("#myAreaBar");
+    if (state.district === "all") {
+      try { localStorage.removeItem(STORE_AREA); } catch (e) {}
+      savedAreaMeta = {};
+      if (bar) { bar.style.display = "none"; bar.innerHTML = ""; }
+      return;
+    }
+    var dk = districtKey(state.district);
+    var prev = savedAreaMeta || {};
+    var area = {
+      district: state.district,
+      block: state.block,
+      panchayat: state.panchayat,
+      municipality: state.municipality,
+      names: {
+        district: state.district === "statewide" ? "রাজ্যব্যাপী / অন্যান্য" : (districtBn(state.district) || state.district),
+        block: state.block === "all" ? "" : placeNameFromIdx(placeIdx.blocks, dk, state.block, prev.block || state.block),
+        panchayat: state.panchayat === "all" ? "" : placeNameFromIdx(placeIdx.gps, dk + "|" + state.block, state.panchayat, prev.panchayat || state.panchayat),
+        municipality: state.municipality === "all" ? "" : placeNameFromIdx(placeIdx.munis, dk, state.municipality, prev.municipality || state.municipality)
+      }
+    };
+    writeJSON(STORE_AREA, area);
+    savedAreaMeta = area.names;
+    if (!bar) return;
+    var parts = [area.names.district];
+    if (state.block !== "all") parts.push(area.names.block);
+    if (state.panchayat !== "all") parts.push(area.names.panchayat);
+    if (state.municipality !== "all") parts.push(area.names.municipality);
+    bar.innerHTML = '<span class="myarea-txt">⭐ আমার এলাকা: <b>' + esc(parts.join(" · ")) + "</b></span>" +
+      '<button type="button" class="btn sm" id="clearAreaBtn" data-clear-area="1">✕ মুছুন</button>';
+    bar.style.display = "";
+  }
+  function clearArea() {
+    state.district = "all";
+    state.block = "all";
+    state.panchayat = "all";
+    state.municipality = "all";
+    renderPlaceFilters();
+    resetList();
+    renderDashboard();
   }
 
   /* cascading filters: district -> block -> panchayat, plus municipality (district-level) */
@@ -1271,13 +1590,15 @@
       if (dsel.value !== state.district) state.district = "all";
       dsel.classList.toggle("on", dsel.value !== "all");
     }
+    var keep = !state.tendersLoaded;
     var dk = districtKey(state.district);
     var blocks = state.district === "all" ? [] : idxList(placeIdx.blocks[dk]);
-    fillPlaceSelect($("#blockFilter"), "সব ব্লক", blocks, state.block, function (v) { state.block = v; });
+    fillPlaceSelect($("#blockFilter"), "সব ব্লক", blocks, state.block, function (v) { state.block = v; }, keep);
     var gps = (state.district === "all" || state.block === "all") ? [] : idxList(placeIdx.gps[dk + "|" + state.block]);
-    fillPlaceSelect($("#panchayatFilter"), "সব পঞ্চায়েত", gps, state.panchayat, function (v) { state.panchayat = v; });
+    fillPlaceSelect($("#panchayatFilter"), "সব পঞ্চায়েত", gps, state.panchayat, function (v) { state.panchayat = v; }, keep);
     var munis = state.district === "all" ? [] : idxList(placeIdx.munis[dk]);
-    fillPlaceSelect($("#municipalityFilter"), "সব পৌরসভা", munis, state.municipality, function (v) { state.municipality = v; });
+    fillPlaceSelect($("#municipalityFilter"), "সব পৌরসভা", munis, state.municipality, function (v) { state.municipality = v; }, keep);
+    syncArea();
   }
 
   function filtered() {
@@ -1801,6 +2122,7 @@
     if (panchayatSel) {
       panchayatSel.addEventListener("change", function (e) {
         state.panchayat = e.target.value;
+        renderPlaceFilters();
         resetList();
       });
     }
@@ -1811,6 +2133,14 @@
         if (state.municipality !== "all") { state.block = "all"; state.panchayat = "all"; }
         renderPlaceFilters();
         resetList();
+      });
+    }
+    var areaBar = $("#myAreaBar");
+    if (areaBar) {
+      areaBar.addEventListener("click", function (e) {
+        if (!e.target.closest("[data-clear-area]")) return;
+        clearArea();
+        toast("আমার এলাকা ফিল্টার মুছে ফেলা হয়েছে");
       });
     }
     var dashEl = $("#dashboard");
@@ -1989,6 +2319,7 @@
     Cloud.configure(window.ES_SUPABASE || {});
     bindEvents();
     syncInstallUI();
+    restoreArea();
     renderDistricts();
     buildPlaceIndex();
     renderPlaceFilters();
