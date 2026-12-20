@@ -15,7 +15,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="styles.css?v=25">
+<link rel="stylesheet" href="styles.css?v=26">
 </head>
 <body>
 
@@ -156,17 +156,18 @@
           <input id="q" type="search" placeholder="টেন্ডার, দপ্তর বা এলাকা খুঁজুন…" autocomplete="off">
         </label>
       </div>
-      <div class="filterrow" id="typeFilters">
-        <button class="chip active" data-type="all" type="button">সব</button>
-        <button class="chip" data-type="district" type="button">জেলা</button>
-        <button class="chip" data-type="block" type="button">ব্লক</button>
-        <button class="chip" data-type="panchayat" type="button">পঞ্চায়েত</button>
-        <button class="chip" data-type="municipality" type="button">পৌরসভা</button>
+      <div class="filterrow" id="filterRow">
         <select id="districtFilter" aria-label="জেলা">
           <option value="all">সব জেলা</option>
         </select>
-        <select id="locFilter" aria-label="ব্লক ও দপ্তর">
-          <option value="all">সব ব্লক/দপ্তর</option>
+        <select id="blockFilter" aria-label="ব্লক" disabled>
+          <option value="all">সব ব্লক</option>
+        </select>
+        <select id="panchayatFilter" aria-label="পঞ্চায়েত" disabled>
+          <option value="all">সব পঞ্চায়েত</option>
+        </select>
+        <select id="municipalityFilter" aria-label="পৌরসভা" disabled>
+          <option value="all">সব পৌরসভা</option>
         </select>
       </div>
     </div>
@@ -212,9 +213,9 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="data.js?v=25"></script>
-<script src="supabase-config.js?v=25"></script>
-<script src="cloud.js?v=25"></script>
-<script src="app.js?v=25"></script>
+<script src="data.js?v=26"></script>
+<script src="supabase-config.js?v=26"></script>
+<script src="cloud.js?v=26"></script>
+<script src="app.js?v=26"></script>
 </body>
 </html>
