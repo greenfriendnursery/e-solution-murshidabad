@@ -1,18 +1,18 @@
 /* E solution.in service worker */
-var CACHE = "esolution-v26";
+var CACHE = "esolution-v27";
 var SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=26",
-  "./app.js?v=26",
-  "./data.js?v=26",
-  "./supabase-config.js?v=26",
-  "./cloud.js?v=26",
+  "./styles.css?v=27",
+  "./app.js?v=27",
+  "./data.js?v=27",
+  "./supabase-config.js?v=27",
+  "./cloud.js?v=27",
   "./manifest.json",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./admin.html",
-  "./admin.js?v=26"
+  "./admin.js?v=27"
 ];
 
 self.addEventListener("install", function (e) {
