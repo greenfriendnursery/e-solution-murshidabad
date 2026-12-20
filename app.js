@@ -31,7 +31,7 @@
     tendersLoading: false,
     shown: PAGE_SIZE,
     dashAllDistricts: false,
-    q: "", type: "all", loc: "all", district: "all", sort: "closing", savedOnly: false
+    q: "", district: "all", block: "all", panchayat: "all", municipality: "all", sort: "closing", savedOnly: false
   };
 
   var saved = readJSON(STORE_SAVED, []);
@@ -103,29 +103,106 @@
     if (t.district) return t.district;
     return "";
   }
+  var MUNI_DISTRICT_FALLBACK = {
+    baranagar: "north-24-parganas",
+    bishnupur: "bankura",
+    guskara: "purba-bardhaman",
+    jainagarmazilpur: "south-24-parganas",
+    jynagarmazilpur: "south-24-parganas",
+    mekhliganj: "cooch-behar"
+  };
+  function normKey(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, ""); }
+  function cleanPlaceName(s) {
+    return String(s || "").replace(/\s+/g, " ").replace(/^[\s\-–—]+|[\s\-–—]+$/g, "").trim();
+  }
+  function prettyPlace(raw) {
+    var n = cleanPlaceName(raw).replace(/\s*[-–—]\s*/g, "-");
+    if (!n) return "";
+    var roman = /^(i|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii)$/i;
+    return n.split(" ").map(function (w) {
+      return w.split("-").map(function (p) {
+        if (!p) return "";
+        if (roman.test(p)) return p.toUpperCase();
+        if (/^[A-Z]{2,3}\.$/.test(p)) return p;
+        return p.charAt(0).toUpperCase() + p.slice(1).toLowerCase();
+      }).join("-");
+    }).join(" ");
+  }
+  var MUNI_STOP = /^(at|under|for|of|the|in|to|near|within|and|from|by|on|via|ward|zone|gp|ps|pwd|a|an|no|nos)$/i;
+  function extractMuniName(segs, title) {
+    for (var i = 0; i < segs.length; i++) {
+      if (/^urban\s+local\s+bodies$/i.test(segs[i]) && segs[i + 1]) {
+        return cleanPlaceName(segs[i + 1].replace(/\b(municipal\s+corporation|municipality|municipal\s+council|mc)\b\.?/ig, " "));
+      }
+    }
+    var t = String(title || "");
+    var m = t.match(/([A-Z][A-Za-z.'-]*(?:\s+[A-Z][A-Za-z.'-]*){0,3})\s+Municipality\b/);
+    if (m) {
+      var words = m[1].split(/\s+/);
+      while (words.length && MUNI_STOP.test(words[0])) words.shift();
+      if (words.length) return cleanPlaceName(words.join(" "));
+    }
+    m = t.match(/\bMunicipality\s+([A-Z][A-Za-z.'-]*)/);
+    if (m) return cleanPlaceName(m[1]);
+    return "";
+  }
+  /* place details parsed from the organisation chain (block / panchayat / municipality) */
+  function placeInfo(t) {
+    if (!t) return { level: "department", blockKey: "", gpKey: "", muniKey: "", blockName: "", gpName: "", muniName: "" };
+    if (t._place) return t._place;
+    var org = String(t.org || "");
+    var segs = [];
+    org.split("||").forEach(function (s) { s = s.trim(); if (s) segs.push(s); });
+    var info = { level: "department", blockRaw: "", gpRaw: "", muniRaw: "", blockKey: "", gpKey: "", muniKey: "", blockName: "", gpName: "", muniName: "" };
+    var i;
+    if (/zilla\s*parishad/i.test(org)) {
+      if (segs.length >= 5) { info.level = "panchayat"; info.blockRaw = segs[3]; info.gpRaw = segs[4]; }
+      else if (segs.length === 4) { info.level = "block"; info.blockRaw = segs[3]; }
+      else info.level = "district";
+    } else if (t.type === "municipality" || (/municipal\s+corporation|municipal\s+council|municipality|pourasabha|\bWBMAD\b/i.test(org) && !/municipal\s+affairs/i.test(org))) {
+      info.level = "municipality";
+      info.muniRaw = extractMuniName(segs, t.title);
+    } else {
+      var psAt = -1, bdoAt = -1;
+      for (i = 0; i < segs.length; i++) {
+        if (psAt < 0 && /panchayat\s*samit[yi]/i.test(segs[i])) psAt = i;
+        if (bdoAt < 0 && /^BDO\b/i.test(segs[i])) bdoAt = i;
+      }
+      if (psAt >= 0) {
+        info.blockRaw = cleanPlaceName(segs[psAt].replace(/\s*panchayat\s*samit[yi]\s*/i, " "));
+        if (segs[psAt + 1]) { info.gpRaw = segs[psAt + 1]; info.level = "panchayat"; }
+        else info.level = "block";
+      } else if (bdoAt >= 0) {
+        info.blockRaw = cleanPlaceName(segs[bdoAt].replace(/^BDO\s*[-–—:.]?\s*/i, ""));
+        if (segs[bdoAt + 1]) { info.gpRaw = segs[bdoAt + 1]; info.level = "panchayat"; }
+        else info.level = "block";
+      } else if (/gram\s+panchayat/i.test(org)) {
+        info.level = "panchayat";
+        for (i = 0; i < segs.length; i++) {
+          if (/gram\s+panchayat/i.test(segs[i])) { info.gpRaw = cleanPlaceName(segs[i].replace(/\s*gram\s+panchayat\s*/i, " ")); break; }
+        }
+      } else if (/district\s*magistrate|\bSDO\b|\bDPO\b|district\s+health/i.test(org)) {
+        info.level = "district";
+      }
+    }
+    if (info.blockRaw) { info.blockKey = "b:" + normKey(info.blockRaw); info.blockName = prettyPlace(info.blockRaw); }
+    if (info.gpRaw) { info.gpKey = "g:" + info.blockKey + "|" + normKey(info.gpRaw); info.gpName = prettyPlace(info.gpRaw); }
+    if (info.muniRaw) { info.muniKey = "m:" + normKey(info.muniRaw); info.muniName = prettyPlace(info.muniRaw); }
+    t._place = info;
+    return info;
+  }
   function normalizeTender(t) {
     if (!t) return t;
     if (!TYPE_BN[t.type]) t.type = "department";
-    if (!t.district) t.district = "";
+    if (!t.district) {
+      var p = placeInfo(t);
+      t.district = (p.level === "municipality" && MUNI_DISTRICT_FALLBACK[normKey(p.muniRaw)]) || "";
+    }
     return t;
   }
   /* administrative level of a tender (used by filters + card tag) */
   function tenderLevel(t) {
-    if (!t) return "department";
-    var org = String(t.org || "");
-    if (t.type === "municipality") return "municipality";
-    if (/municipal\s+corporation|municipal\s+council|municipality|pourasabha|\bWBMAD\b/i.test(org) && !/municipal\s+affairs/i.test(org)) return "municipality";
-    if (/zilla\s*parishad/i.test(org)) {
-      var parts = org.split("||"), n = 0;
-      for (var i = 0; i < parts.length; i++) if (parts[i].trim()) n++;
-      if (n >= 5) return "panchayat";
-      if (n === 4) return "block";
-      return "district";
-    }
-    if (/gram\s*panchayat/i.test(org)) return "panchayat";
-    if (/\bBDO\b|panchayat\s*samity/i.test(org)) return "block";
-    if (/district\s*magistrate|\bSDO\b|\bDPO\b|district\s+health/i.test(org)) return "district";
-    return "department";
+    return placeInfo(t).level;
   }
   function levelLabel(t) {
     return LEVEL_LABEL[tenderLevel(t)] || TYPE_LABEL[t && t.type] || (t && t.type) || "";
@@ -138,12 +215,17 @@
   function locLabel(t) {
     var id = districtOf(t);
     var place = districtBn(id);
+    var p = placeInfo(t);
+    var parts = [];
+    if (place) parts.push(place);
+    if (p.blockName) parts.push(p.blockName);
+    if (p.gpName) parts.push(p.gpName);
+    if (p.muniName) parts.push(p.muniName);
     var code = t.location || "";
     var known = findAuth(t.type, code);
     var loc = known || (code && !t.auto && code !== id ? code : "");
-    if (place && loc && loc !== place) loc = place + " · " + loc;
-    if (loc) return loc;
-    if (place) return place;
+    if (loc && loc !== place && parts.indexOf(loc) === -1) parts.push(loc);
+    if (parts.length) return parts.join(" · ");
     return orgShort(t) || "রাজ্যব্যাপী";
   }
   function planById(id) {
@@ -1124,82 +1206,91 @@
     renderDashboard();
   }
 
+  var placeIdx = { blocks: {}, gps: {}, munis: {} };
+
+  function idxAdd(map, groupKey, key, name) {
+    if (!key) return;
+    var bucket = map[groupKey] || (map[groupKey] = {});
+    if (!bucket[key]) bucket[key] = { key: key, name: name, count: 0 };
+    bucket[key].count++;
+    if (!bucket[key].name && name) bucket[key].name = name;
+  }
+  function buildPlaceIndex() {
+    placeIdx = { blocks: {}, gps: {}, munis: {} };
+    (state.tenders || []).forEach(function (t) {
+      var p = placeInfo(t);
+      var d = districtOf(t) || "";
+      if (p.blockKey) idxAdd(placeIdx.blocks, d, p.blockKey, p.blockName);
+      if (p.gpKey) idxAdd(placeIdx.gps, d + "|" + p.blockKey, p.gpKey, p.gpName);
+      if (p.muniKey) idxAdd(placeIdx.munis, d, p.muniKey, p.muniName);
+    });
+  }
+  function idxList(bucket) {
+    if (!bucket) return [];
+    return Object.keys(bucket).map(function (k) { return bucket[k]; }).sort(function (a, b) {
+      return a.name.localeCompare(b.name);
+    });
+  }
+  function districtKey(d) { return d === "statewide" ? "" : d; }
+
   function renderDistricts() {
     var sel = $("#districtFilter");
     if (!sel) return;
     var html = '<option value="all">সব জেলা</option>';
-    html += '<option value="statewide">রাজ্যব্যাপী / অন্যান্য</option>';
     (window.DISTRICTS || []).forEach(function (d) {
       html += '<option value="' + esc(d[0]) + '">' + esc(d[1]) + "</option>";
     });
+    html += '<option value="statewide">রাজ্যব্যাপী / অন্যান্য</option>';
     sel.innerHTML = html;
     sel.value = state.district;
+    if (sel.value !== state.district) { sel.value = "all"; state.district = "all"; }
+    sel.classList.toggle("on", sel.value !== "all");
   }
 
-  function renderLocations() {
-    var sel = $("#locFilter");
+  function fillPlaceSelect(sel, allLabel, items, currentVal, resetFn) {
     if (!sel) return;
-    var current = state.loc;
-    var html = '<option value="all">সব ব্লক / দপ্তর</option>';
-    // district-scoped blocks / offices collected from the organisation chain
-    var scope = state.district;
-    var distTokens = {};
-    function normName(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9\u0980-\u09FF]/g, ""); }
-    (window.DISTRICTS || []).forEach(function (d) {
-      distTokens[String(d[0]).toLowerCase()] = true;
-      distTokens[String(d[1]).toLowerCase()] = true;
-      distTokens[normName(d[0])] = true;
-      distTokens[normName(d[1])] = true;
+    var html = '<option value="all">' + esc(allLabel) + "</option>";
+    var found = false;
+    items.forEach(function (it) {
+      if (it.key === currentVal) found = true;
+      html += '<option value="' + esc(it.key) + '">' + esc(it.name) + " (" + it.count + ")</option>";
     });
-    ["maldah", "hugli", "puruliya", "coochbehar", "burdwan", "midnapore", "uttardinajpur",
-      "dakshindinajpur", "paschim bardhaman", "purba bardhaman", "north24parganas",
-      "south24parganas", "24parganas", "24pgs"].forEach(function (x) { distTokens[normName(x)] = true; });
-    var counts = {};
-    (state.tenders || []).forEach(function (t) {
-      if (scope === "statewide") { if (districtOf(t) !== "") return; }
-      else if (scope !== "all" && districtOf(t) !== scope) return;
-      String(t.org || "").split("||").forEach(function (p) {
-        var v = p.trim();
-        if (v.length < 2) return;
-        var lv = v.toLowerCase();
-        if (distTokens[lv] || distTokens[normName(v)] || lv === "zilla parishad" || /^\d+$/.test(v)) return;
-        counts[v] = (counts[v] || 0) + 1;
-      });
-    });
-    var names = Object.keys(counts).sort(function (a, b) {
-      return counts[b] - counts[a] || a.localeCompare(b);
-    }).slice(0, 150);
-    if (names.length) {
-      html += '<optgroup label="ব্লক / অফিস / দপ্তর">';
-      names.forEach(function (n) {
-        html += '<option value="' + esc(n) + '">' + esc(n) + "</option>";
-      });
-      html += "</optgroup>";
-    }
     sel.innerHTML = html;
-    sel.value = current;
-    if (sel.value !== current) { sel.value = "all"; state.loc = "all"; }
+    sel.disabled = items.length === 0;
+    if (items.length && found) sel.value = currentVal;
+    else { sel.value = "all"; if (currentVal !== "all") resetFn("all"); }
+    sel.classList.toggle("on", sel.value !== "all");
+  }
+
+  /* cascading filters: district -> block -> panchayat, plus municipality (district-level) */
+  function renderPlaceFilters() {
+    var dsel = $("#districtFilter");
+    if (dsel) {
+      if (dsel.value !== state.district) dsel.value = state.district;
+      if (dsel.value !== state.district) dsel.value = "all";
+      if (dsel.value !== state.district) state.district = "all";
+      dsel.classList.toggle("on", dsel.value !== "all");
+    }
+    var dk = districtKey(state.district);
+    var blocks = state.district === "all" ? [] : idxList(placeIdx.blocks[dk]);
+    fillPlaceSelect($("#blockFilter"), "সব ব্লক", blocks, state.block, function (v) { state.block = v; });
+    var gps = (state.district === "all" || state.block === "all") ? [] : idxList(placeIdx.gps[dk + "|" + state.block]);
+    fillPlaceSelect($("#panchayatFilter"), "সব পঞ্চায়েত", gps, state.panchayat, function (v) { state.panchayat = v; });
+    var munis = state.district === "all" ? [] : idxList(placeIdx.munis[dk]);
+    fillPlaceSelect($("#municipalityFilter"), "সব পৌরসভা", munis, state.municipality, function (v) { state.municipality = v; });
   }
 
   function filtered() {
     var q = state.q.trim().toLowerCase();
     var list = state.tenders.filter(function (t) {
       if (state.savedOnly && saved.indexOf(t.id) === -1) return false;
-      if (state.type !== "all" && tenderLevel(t) !== state.type) return false;
+      var p = placeInfo(t);
       if (state.district === "statewide") {
         if (districtOf(t) !== "") return false;
       } else if (state.district !== "all" && districtOf(t) !== state.district) return false;
-      if (state.loc !== "all") {
-        var selLoc = String(state.loc).toLowerCase();
-        var okLoc = String(t.location || "").toLowerCase() === selLoc;
-        if (!okLoc) {
-          var orgParts = String(t.org || "").split("||");
-          for (var oi = 0; oi < orgParts.length; oi++) {
-            if (orgParts[oi].trim().toLowerCase() === selLoc) { okLoc = true; break; }
-          }
-        }
-        if (!okLoc) return false;
-      }
+      if (state.block !== "all" && p.blockKey !== state.block) return false;
+      if (state.panchayat !== "all" && p.gpKey !== state.panchayat) return false;
+      if (state.municipality !== "all" && p.muniKey !== state.municipality) return false;
       if (!q) return true;
       var hay = [t.title, t.refNo, t.org, t.category, t.location, districtBn(districtOf(t)), authName(t.type, t.location)].join(" ").toLowerCase();
       return hay.indexOf(q) !== -1;
@@ -1497,7 +1588,8 @@
       state.tendersLoaded = true;
       state.shown = PAGE_SIZE;
       renderStats();
-      renderLocations();
+      buildPlaceIndex();
+      renderPlaceFilters();
       renderList();
       syncDemoBanner();
       checkAlerts();
@@ -1510,7 +1602,8 @@
         state.tenders = demoFallback();
         state.tendersLoaded = true;
         renderStats();
-        renderLocations();
+        buildPlaceIndex();
+        renderPlaceFilters();
         renderList();
         syncDemoBanner();
         checkAlerts();
@@ -1682,25 +1775,42 @@
       state.q = e.target.value;
       resetList();
     });
-    $("#typeFilters").addEventListener("click", function (e) {
-      var b = e.target.closest("[data-type]");
-      if (!b) return;
-      state.type = b.getAttribute("data-type");
-      $$("#typeFilters .chip").forEach(function (x) { x.classList.toggle("active", x === b); });
-      resetList();
-    });
-    $("#locFilter").addEventListener("change", function (e) {
-      state.loc = e.target.value;
-      resetList();
-    });
     var districtSel = $("#districtFilter");
     if (districtSel) {
       districtSel.addEventListener("change", function (e) {
         state.district = e.target.value;
-        state.loc = "all";
-        renderLocations();
+        state.block = "all";
+        state.panchayat = "all";
+        state.municipality = "all";
+        renderPlaceFilters();
         resetList();
         renderDashboard();
+      });
+    }
+    var blockSel = $("#blockFilter");
+    if (blockSel) {
+      blockSel.addEventListener("change", function (e) {
+        state.block = e.target.value;
+        state.panchayat = "all";
+        if (state.block !== "all") state.municipality = "all";
+        renderPlaceFilters();
+        resetList();
+      });
+    }
+    var panchayatSel = $("#panchayatFilter");
+    if (panchayatSel) {
+      panchayatSel.addEventListener("change", function (e) {
+        state.panchayat = e.target.value;
+        resetList();
+      });
+    }
+    var muniSel = $("#municipalityFilter");
+    if (muniSel) {
+      muniSel.addEventListener("change", function (e) {
+        state.municipality = e.target.value;
+        if (state.municipality !== "all") { state.block = "all"; state.panchayat = "all"; }
+        renderPlaceFilters();
+        resetList();
       });
     }
     var dashEl = $("#dashboard");
@@ -1709,12 +1819,12 @@
         var dbar = e.target.closest("[data-dash-district]");
         if (dbar) {
           state.district = dbar.getAttribute("data-dash-district");
-          state.loc = "all";
+          state.block = "all";
+          state.panchayat = "all";
+          state.municipality = "all";
           state.savedOnly = false;
-          var dsel = $("#districtFilter");
-          if (dsel) dsel.value = state.district;
           $$(".bottomnav button").forEach(function (x) { x.classList.toggle("active", x.getAttribute("data-nav") === "list"); });
-          renderLocations();
+          renderPlaceFilters();
           resetList();
           renderDashboard();
           var tb = $(".toolbar");
@@ -1880,7 +1990,8 @@
     bindEvents();
     syncInstallUI();
     renderDistricts();
-    renderLocations();
+    buildPlaceIndex();
+    renderPlaceFilters();
     registerSw();
     renderPublicPlans();
     if (!Cloud.configured()) {
