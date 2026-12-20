@@ -7,6 +7,7 @@
 
   var TYPE_LABEL = { block: "ব্লক", municipality: "পৌরসভা", department: "দপ্তর", auto: "নতুন" };
   var TYPE_BN = { block: "ব্লক", municipality: "পৌরসভা", department: "দপ্তর" };
+  var LEVEL_LABEL = { all: "সব", district: "জেলা", block: "ব্লক", panchayat: "পঞ্চায়েত", municipality: "পৌরসভা", department: "দপ্তর" };
   var STORE_SAVED = "es_saved_v1";
   var STORE_DEMO_HIDE = "es_demo_hidden_v1";
   var STORE_ALERTS = "es_alerts_v1";
@@ -107,6 +108,27 @@
     if (!TYPE_BN[t.type]) t.type = "department";
     if (!t.district) t.district = "";
     return t;
+  }
+  /* administrative level of a tender (used by filters + card tag) */
+  function tenderLevel(t) {
+    if (!t) return "department";
+    var org = String(t.org || "");
+    if (t.type === "municipality") return "municipality";
+    if (/municipal\s+corporation|municipal\s+council|municipality|pourasabha|\bWBMAD\b/i.test(org) && !/municipal\s+affairs/i.test(org)) return "municipality";
+    if (/zilla\s*parishad/i.test(org)) {
+      var parts = org.split("||"), n = 0;
+      for (var i = 0; i < parts.length; i++) if (parts[i].trim()) n++;
+      if (n >= 5) return "panchayat";
+      if (n === 4) return "block";
+      return "district";
+    }
+    if (/gram\s*panchayat/i.test(org)) return "panchayat";
+    if (/\bBDO\b|panchayat\s*samity/i.test(org)) return "block";
+    if (/district\s*magistrate|\bSDO\b|\bDPO\b|district\s+health/i.test(org)) return "district";
+    return "department";
+  }
+  function levelLabel(t) {
+    return LEVEL_LABEL[tenderLevel(t)] || TYPE_LABEL[t && t.type] || (t && t.type) || "";
   }
   function orgShort(t) {
     var s = String(t.org || "").split("||")[0].trim();
@@ -1163,9 +1185,7 @@
     var q = state.q.trim().toLowerCase();
     var list = state.tenders.filter(function (t) {
       if (state.savedOnly && saved.indexOf(t.id) === -1) return false;
-      if (state.type === "auto") {
-        if (!t.auto) return false;
-      } else if (state.type !== "all" && t.type !== state.type) return false;
+      if (state.type !== "all" && tenderLevel(t) !== state.type) return false;
       if (state.district === "statewide") {
         if (districtOf(t) !== "") return false;
       } else if (state.district !== "all" && districtOf(t) !== state.district) return false;
@@ -1198,7 +1218,7 @@
     return '' +
       '<article class="card" data-type="' + esc(t.type) + '"' + (t.auto ? ' data-auto="1"' : '') + ' data-id="' + esc(t.id) + '">' +
         '<div class="card-top">' +
-          '<span class="tag">' + esc(TYPE_LABEL[t.type] || t.type) + "</span>" +
+          '<span class="tag">' + esc(levelLabel(t)) + "</span>" +
           (t.auto ? '<span class="tag auto-tag">🤖 অটো</span>' : "") +
           (t.extended ? '<span class="tag ext-tag">তারিখ বাড়ানো</span>' : "") +
           (t.demo ? '<span class="tag demo-tag">ডেমো</span>' : "") +
@@ -1262,7 +1282,7 @@
         '<button class="close" type="button" data-close aria-label="বন্ধ">✕</button>' +
       "</div>" +
       '<div class="card-top">' +
-        '<span class="tag">' + esc(TYPE_LABEL[t.type] || t.type) + "</span>" +
+        '<span class="tag">' + esc(levelLabel(t)) + "</span>" +
         (t.auto ? '<span class="tag auto-tag">🤖 অটো</span>' : "") +
         (t.extended ? '<span class="tag ext-tag">তারিখ বাড়ানো</span>' : "") +
         (t.demo ? '<span class="tag demo-tag">ডেমো ডেটা</span>' : "") +
