@@ -1743,11 +1743,13 @@
     var headTitle = displayTitle(t);
     var scheme = schemeName(t);
     var showSchemeBox = !!scheme && compactText(scheme) !== compactText(headTitle);
+    var headIsScheme = !!scheme && compactText(headTitle) === compactText(scheme) && compactText(headTitle) !== compactText(t.title);
     var origTitle = "";
     if (compactText(headTitle) !== compactText(t.title) && compactText(t.title) !== compactText(t.refNo)) origTitle = t.title;
     $("#sheet").innerHTML = '' +
       '<div class="sheet-head">' +
         '<div class="sheet-title-wrap">' +
+          (headIsScheme ? '<span class="sheet-kicker">কাজের নাম / স্কিম</span>' : "") +
           '<h2 id="mTitle">' + esc(headTitle) + "</h2>" +
           (origTitle ? '<p class="sheet-sub">পোর্টাল শিরোনাম: ' + esc(origTitle) + "</p>" : "") +
         "</div>" +
