@@ -305,6 +305,12 @@
 
   /* ---------- tenders from Supabase (snake_case -> camelCase) ---------- */
   function mapTender(row) {
+    var auto = !!row.auto;
+    var cat = row.category || "";
+    var workDesc = row.work_desc || "";
+    // public.tenders stores the portal work description of auto tenders in the
+    // category column (auto tenders have no other category).
+    if (auto && !workDesc) { workDesc = cat; cat = ""; }
     return normalizeTender({
       id: row.id,
       title: row.title || "",
@@ -313,7 +319,8 @@
       type: row.type || "department",
       location: row.location || "",
       district: row.district || "",
-      category: row.category || "",
+      category: auto ? "" : cat,
+      workDesc: workDesc,
       value: row.value,
       publishDate: row.publish_date || "",
       closingDate: row.closing_date || "",
@@ -332,6 +339,45 @@
       t.demo = true;
       return normalizeTender(t);
     });
+  }
+
+  /* ---------- scheme / work name (portal work description) ---------- */
+  function compactText(s) {
+    return String(s == null ? "" : s).toLowerCase().replace(/[^a-z0-9\u0980-\u09FF]/g, "");
+  }
+  function isRefLikeTitle(t) {
+    var title = String((t && t.title) || "").trim();
+    var ref = String((t && t.refNo) || "").trim();
+    if (!title) return true;
+    var cTitle = compactText(title), cRef = compactText(ref);
+    if (ref && cTitle && cTitle === cRef) return true;
+    if (!/\s/.test(title)) return true;
+    var generic = { of: 1, the: 1, and: 1, or: 1, for: 1, to: 1, at: 1, in: 1, on: 1, under: 1, with: 1, nit: 1, niet: 1, enit: 1, eniq: 1, enq: 1, e: 1, tender: 1, tenders: 1, notice: 1, no: 1, dt: 1, date: 1, corrigendum: 1, work: 1 };
+    var words = title.split(/\s+/);
+    for (var i = 0; i < words.length; i++) {
+      var raw = words[i].replace(/^[("'\[\]]+|[)"'\].,:;]+$/g, "");
+      if (!raw) continue;
+      if (/[\/\\_\-\d]/.test(raw)) continue;
+      if (raw === raw.toUpperCase()) continue;
+      var low = raw.toLowerCase();
+      if (generic[low]) continue;
+      if (/^[a-z]{3,}$/i.test(raw)) return false;
+    }
+    return true;
+  }
+  function schemeName(t) {
+    var wd = String((t && t.workDesc) || "").trim();
+    if (!wd) return "";
+    var w = compactText(wd);
+    if (!w) return "";
+    if (w === compactText(t.title) || w === compactText(t.refNo)) return "";
+    return wd;
+  }
+  function displayTitle(t) {
+    if (!t) return "";
+    var s = schemeName(t);
+    if (s && isRefLikeTitle(t)) return s;
+    return t.title || s || "";
   }
 
   /* ---------- render: auth gate ---------- */
@@ -1103,7 +1149,10 @@
   /* ---------- share: WhatsApp + calendar (.ics reminder) ---------- */
   function waMessage(t) {
     var lines = [];
-    lines.push("📌 " + (t.title || "সরকারি টেন্ডার"));
+    var head = displayTitle(t);
+    var scheme = schemeName(t);
+    lines.push("📌 " + (head || "সরকারি টেন্ডার"));
+    if (scheme && compactText(scheme) !== compactText(head)) lines.push("🛠️ কাজ: " + scheme);
     if (t.org) lines.push("🏢 " + String(t.org).split("||")[0].trim());
     lines.push("📍 " + locLabel(t));
     lines.push("⏳ শেষ তারিখ: " + fmtDate(t.closingDate));
@@ -1159,7 +1208,10 @@
     var closing = new Date(raw);
     if (isNaN(closing.getTime())) return "";
     var desc = [];
+    var head = displayTitle(t) || "সরকারি টেন্ডার";
+    var scheme = schemeName(t);
     if (t.org) desc.push("দপ্তর / সংস্থা: " + String(t.org).split("||")[0].trim());
+    if (scheme) desc.push("কাজের নাম / স্কিম: " + scheme);
     if (t.refNo) desc.push("রেফারেন্স নং: " + t.refNo);
     if (t.value != null && t.value !== "" && !isNaN(Number(t.value))) desc.push("টেন্ডার মূল্য: " + money(t.value));
     desc.push("এলাকা: " + locLabel(t));
@@ -1185,19 +1237,19 @@
       lines.push("DTSTART:" + icsUtc(start));
       lines.push("DTEND:" + icsUtc(closing));
     }
-    lines.push("SUMMARY:" + icsEsc("টেন্ডার জমা দেওয়ার শেষ: " + (t.title || "সরকারি টেন্ডার")));
+    lines.push("SUMMARY:" + icsEsc("টেন্ডার জমা দেওয়ার শেষ: " + head));
     lines.push("DESCRIPTION:" + icsEsc(desc.join("\n")));
     if (t.sourceUrl) lines.push("URL:" + String(t.sourceUrl).replace(/[\r\n]/g, ""));
     lines.push("BEGIN:VALARM");
     lines.push("TRIGGER:-P1D");
     lines.push("ACTION:DISPLAY");
-    lines.push("DESCRIPTION:" + icsEsc("আগামীকাল টেন্ডার জমা দেওয়ার শেষ তারিখ: " + (t.title || "")));
+    lines.push("DESCRIPTION:" + icsEsc("আগামীকাল টেন্ডার জমা দেওয়ার শেষ তারিখ: " + head));
     lines.push("END:VALARM");
     if (!isDateOnly) {
       lines.push("BEGIN:VALARM");
       lines.push("TRIGGER:-PT2H");
       lines.push("ACTION:DISPLAY");
-      lines.push("DESCRIPTION:" + icsEsc("আর ২ ঘণ্টায় টেন্ডার জমা দেওয়ার শেষ সময়: " + (t.title || "")));
+      lines.push("DESCRIPTION:" + icsEsc("আর ২ ঘণ্টায় টেন্ডার জমা দেওয়ার শেষ সময়: " + head));
       lines.push("END:VALARM");
     }
     lines.push("END:VEVENT");
@@ -1305,7 +1357,7 @@
     var dueHtml = upcoming.slice(0, 5).map(function (x) {
       var t = x.t;
       return '<button type="button" class="dash-due-row" data-dash-open="' + esc(t.id) + '">' +
-        '<span class="dash-due-main"><b>' + esc(t.title) + "</b><small>" + esc(locLabel(t)) + " · " + esc(fmtDate(t.closingDate)) + "</small></span>" +
+        '<span class="dash-due-main"><b>' + esc(displayTitle(t)) + "</b><small>" + esc(locLabel(t)) + " · " + esc(fmtDate(t.closingDate)) + "</small></span>" +
         dueBadge(t.closingDate) +
       "</button>";
     }).join("");
@@ -1408,7 +1460,7 @@
     });
     fresh.sort(function (a, b) { return b.ts - a.ts; });
     if (fresh.length) {
-      var titles = fresh.slice(0, 2).map(function (x) { return x.t.title; }).join(" · ");
+      var titles = fresh.slice(0, 2).map(function (x) { return displayTitle(x.t); }).join(" · ");
       if (fresh.length > 2) titles += " সহ আরও " + (fresh.length - 2) + "টি";
       notifyUser("🆕 " + scopeLabel() + " — " + fresh.length + "টি নতুন টেন্ডার", titles.slice(0, 220));
     }
@@ -1421,7 +1473,7 @@
       var key = id + "|" + (t.closingDate || "");
       if (notified[key]) return;
       notified[key] = now;
-      notifyUser("⏳ শেষ তারিখ ঘনিয়ে এসেছে", t.title + " — " + fmtDate(t.closingDate));
+      notifyUser("⏳ শেষ তারিখ ঘনিয়ে এসেছে", displayTitle(t) + " — " + fmtDate(t.closingDate));
     });
     alerts.deadlineNotified = notified;
     alerts.lastCheck = now;
@@ -1613,7 +1665,7 @@
       if (state.panchayat !== "all" && p.gpKey !== state.panchayat) return false;
       if (state.municipality !== "all" && p.muniKey !== state.municipality) return false;
       if (!q) return true;
-      var hay = [t.title, t.refNo, t.org, t.category, t.location, districtBn(districtOf(t)), authName(t.type, t.location)].join(" ").toLowerCase();
+      var hay = [t.title, t.workDesc, t.refNo, t.org, t.category, t.location, districtBn(districtOf(t)), authName(t.type, t.location)].join(" ").toLowerCase();
       return hay.indexOf(q) !== -1;
     });
     list.sort(function (a, b) {
@@ -1636,7 +1688,7 @@
           (t.demo ? '<span class="tag demo-tag">ডেমো</span>' : "") +
           dueBadge(t.closingDate) +
         "</div>" +
-        '<h3><button type="button" data-open="' + esc(t.id) + '">' + esc(t.title) + "</button></h3>" +
+        '<h3><button type="button" data-open="' + esc(t.id) + '">' + esc(displayTitle(t)) + "</button></h3>" +
         '<p class="org">' + esc(loc) + (t.category ? " · " + esc(t.category) : "") + "</p>" +
         '<div class="meta">' +
           "<span>শেষ: <b>" + esc(fmtDate(t.closingDate)) + "</b></span>" +
@@ -1688,9 +1740,17 @@
     var isSaved = saved.indexOf(t.id) !== -1;
     var loc = locLabel(t);
     var source = t.sourceUrl || "https://tenders.wb.gov.in/";
+    var headTitle = displayTitle(t);
+    var scheme = schemeName(t);
+    var showSchemeBox = !!scheme && compactText(scheme) !== compactText(headTitle);
+    var origTitle = "";
+    if (compactText(headTitle) !== compactText(t.title) && compactText(t.title) !== compactText(t.refNo)) origTitle = t.title;
     $("#sheet").innerHTML = '' +
       '<div class="sheet-head">' +
-        '<h2 id="mTitle">' + esc(t.title) + "</h2>" +
+        '<div class="sheet-title-wrap">' +
+          '<h2 id="mTitle">' + esc(headTitle) + "</h2>" +
+          (origTitle ? '<p class="sheet-sub">পোর্টাল শিরোনাম: ' + esc(origTitle) + "</p>" : "") +
+        "</div>" +
         '<button class="close" type="button" data-close aria-label="বন্ধ">✕</button>' +
       "</div>" +
       '<div class="card-top">' +
@@ -1703,6 +1763,7 @@
       (t.summary && !t.auto ? '<p style="margin:10px 0 0;color:#473930;font-size:13.5px">' + esc(t.summary) + "</p>" : "") +
       (t.auto ? '<p style="margin:8px 0 0;color:#7A5600;background:#FFF6DF;border:1px solid #F3D48A;border-radius:10px;padding:8px 10px;font-size:12px">🤖 স্বয়ংক্রিয়ভাবে সরকারি পোর্টাল থেকে এসেছে। দপ্তর/সংস্থা ও রেফারেন্স পোর্টাল থেকে নেওয়া; টেন্ডার মূল্য ও বিস্তারিত শর্ত পোর্টালে দেখুন।</p>' : "") +
       '<div class="detail-grid">' +
+        (showSchemeBox ? '<div class="box wide scheme-box"><small>কাজের নাম / স্কিম</small><b>' + esc(scheme) + "</b></div>" : "") +
         '<div class="box"><small>এলাকা</small><b>' + esc(loc) + "</b></div>" +
         '<div class="box"><small>দপ্তর / সংস্থা</small><b>' + esc(t.org || "—") + "</b></div>" +
         '<div class="box"><small>রেফারেন্স নং</small><b>' + esc(t.refNo || "—") + "</b></div>" +
@@ -1771,7 +1832,9 @@
   function shareTender(id) {
     var t = findTender(id);
     if (!t) return;
-    var text = t.title + "\nশেষ তারিখ: " + fmtDate(t.closingDate) + "\n" + (t.sourceUrl || "https://tenders.wb.gov.in/");
+    var head = displayTitle(t);
+    var scheme = schemeName(t);
+    var text = head + "\n" + ((scheme && compactText(scheme) !== compactText(head)) ? "কাজ: " + scheme + "\n" : "") + "শেষ তারিখ: " + fmtDate(t.closingDate) + "\n" + (t.sourceUrl || "https://tenders.wb.gov.in/");
     if (navigator.share) {
       navigator.share({ title: "E solution.in — টেন্ডার", text: text }).catch(function () {});
     } else if (navigator.clipboard) {
