@@ -255,6 +255,41 @@
     var s = state.settings || {};
     return s[key] != null && String(s[key]).trim() !== "" ? String(s[key]) : fallback;
   }
+
+  /* ---------- WhatsApp support link helpers ---------- */
+  function waSupportDigits() {
+    var raw = String(setting("support_phone", "+91 8918962894") || "");
+    var d = raw.replace(/\D/g, "");
+    if (d.length === 10) d = "91" + d;
+    return d;
+  }
+  function waSupportUrl(msg) {
+    var d = waSupportDigits();
+    if (!d) return "";
+    return "https://wa.me/" + d + (msg ? "?text=" + encodeURIComponent(msg) : "");
+  }
+  function waSupportBtnHTML(label, cls) {
+    var d = waSupportDigits();
+    if (!d) return "";
+    var msg = "নমস্কার, E solution.in সম্পর্কে সাহায্য চাই।";
+    return '<a class="' + (cls || "btn") + '" href="' + esc(waSupportUrl(msg)) + '" target="_blank" rel="noopener">💬 ' + esc(label || "WhatsApp সাপোর্ট") + "</a>";
+  }
+  function syncSupportLinks() {
+    var msg = "নমস্কার, E solution.in সম্পর্কে সাহায্য চাই।";
+    var url = waSupportUrl(msg);
+    if (!url) return;
+    $$("[data-wa-support]").forEach(function (a) { a.setAttribute("href", url); });
+  }
+  function shareApp() {
+    var text = "📲 E solution.in — পশ্চিমবঙ্গের সব জেলার সরকারি টেন্ডার এক জায়গায়, বাংলায়। শেষ তারিখ, রেফারেন্স নম্বর ও অফিসিয়াল লিংকসহ দেখুন: " + APP_URL;
+    if (navigator.share) {
+      navigator.share({ title: "E solution.in — টেন্ডার অ্যাপ", text: text }).catch(function () {});
+    } else if (navigator.clipboard) {
+      navigator.clipboard.writeText(text).then(function () { toast("অ্যাপের লিংক কপি হয়েছে — বন্ধুকে পাঠিয়ে দিন ✅", "success"); }, function () { toast("কপি করা যায়নি"); });
+    } else {
+      toast(text);
+    }
+  }
   function isActive() {
     var u = state.user;
     if (!u) return false;
@@ -875,6 +910,7 @@
         "</div>" +
         '<p class="note">⚠️ E solution.in সরকারি অ্যাপ নয়। টেন্ডারের চূড়ান্ত তথ্যের জন্য সর্বদা <a href="https://wbtenders.gov.in/" target="_blank" rel="noopener">wbtenders.gov.in</a> দেখুন। পেমেন্টের পর অ্যাডমিন যাচাই করতে কিছুটা সময় লাগতে পারে।</p>' +
         policyLinksHTML(true) +
+        policyContactHTML(true) +
       "</div>";
   }
   function samplePreviewHTML() {
@@ -908,15 +944,17 @@
       '<button type="button" class="link-btn" data-policy="terms">📜 শর্তাবলি</button>' +
     "</div>";
   }
-  function policyContactHTML() {
+  function policyContactHTML(center) {
     var phone = setting("support_phone", "+91 8918962894");
     var email = setting("support_email", "");
     var parts = [];
     if (phone) parts.push("📞 " + esc(phone));
     if (email) parts.push("✉️ " + esc(email));
-    return parts.length
-      ? '<p class="policy-contact"><b>সাপোর্ট:</b> ' + parts.join(" · ") + "</p>"
-      : "";
+    var wa = waSupportBtnHTML("WhatsApp-এ মেসেজ করুন", "link-btn wa-link");
+    return (parts.length
+      ? '<p class="policy-contact' + (center ? " center" : "") + '"><b>সাপোর্ট:</b> ' + parts.join(" · ") + "</p>"
+      : "") +
+      (wa ? '<div class="policy-wa' + (center ? " center" : "") + '">' + wa + "</div>" : "");
   }
   var POLICY_TITLES = {
     faq: "❓ সচরাচর প্রশ্ন (FAQ)",
@@ -945,6 +983,8 @@
           "বিডার ফাইল (সর্বোচ্চ ১০০ MB) এবং ওয়ার্ক অর্ডার বা অন্যান্য নথি (সর্বোচ্চ ৫ MB)। ফাইলগুলো প্রাইভেট স্টোরেজে থাকে — অন্য কাস্টমার দেখতে পারে না।"],
         ["টেন্ডার ভুল বা পুরোনো মনে হলে?",
           "সরকারি পোর্টালে আসল নোটিশ দেখুন এবং সাপোর্টে টেন্ডারের রেফারেন্স নম্বরসহ জানান।"],
+        ["সাহায্য পেতে বা পেমেন্টে সমস্যা হলে কী করব?",
+          "পেমেন্ট পেজ, পলিসি উইন্ডো বা অ্যাকাউন্ট মেনুতে “WhatsApp সাপোর্ট” বাটনে ক্লিক করে সরাসরি মেসেজ করুন — UTR ও সমস্যার বিবরণ দিলে দ্রুত সমাধান হবে।"],
         ["AI সহকারী আছে কি?",
           "বর্তমানে নেই। ভবিষ্যতে ফ্রি টিয়ার ও দৈনিক সীমা মেনে যোগ করা হতে পারে।"]
       ];
@@ -1118,6 +1158,8 @@
         '<button type="button" class="btn" data-account-renew="1">💳 প্ল্যান রিনিউ / পেমেন্ট</button>' +
         '<button type="button" class="btn" data-account-refresh="1">🔄 স্ট্যাটাস রিফ্রেশ</button>' +
         '<button type="button" class="btn" data-policy="faq">❓ সহায়তা / FAQ</button>' +
+        waSupportBtnHTML("WhatsApp সাপোর্ট") +
+        '<button type="button" class="btn" data-share-app="1">📲 বন্ধুকে জানান</button>' +
       "</div>" +
       (state.paymentRequests && state.paymentRequests.length
         ? '<div class="section-block"><h3 style="font-size:14px;margin:0 0 8px">সাম্প্রতিক পেমেন্ট</h3><div class="table-wrap">' + historyHTML(state.paymentRequests.slice(0, 5)) + "</div></div>"
@@ -2015,6 +2057,8 @@
       '<div class="detail-actions">' +
         '<a class="btn primary" href="https://wbtenders.gov.in/" target="_blank" rel="noopener">wbtenders.gov.in</a>' +
         '<a class="btn" href="https://tenders.wb.gov.in/" target="_blank" rel="noopener">tenders.wb.gov.in</a>' +
+        waSupportBtnHTML("WhatsApp সাপোর্ট") +
+        '<button type="button" class="btn" data-share-app="1">📲 বন্ধুকে জানান</button>' +
       "</div>" +
       '<p class="note"><b>গুরুত্বপূর্ণ:</b> E solution.in সরকারি সংস্থা নয়। টেন্ডারের তারিখ, নথি বা শর্ত বদলাতে পারে। চূড়ান্ত তথ্যের জন্য সর্বদা সরকারি পোর্টাল দেখুন।</p>';
     openModal();
@@ -2480,6 +2524,8 @@
     });
 
     document.addEventListener("click", function (e) {
+      var shareAppBtn = e.target.closest("[data-share-app]");
+      if (shareAppBtn) { e.preventDefault(); shareApp(); return; }
       var pol = e.target.closest("[data-policy]");
       if (!pol) return;
       e.preventDefault();
@@ -2627,6 +2673,7 @@
       state.allPlans = b.allPlans || b.plans || [];
       state.settings = b.settings || {};
       renderPublicPlans();
+      syncSupportLinks();
     }).catch(function () {
       renderPublicPlans();
     }).then(function () {
