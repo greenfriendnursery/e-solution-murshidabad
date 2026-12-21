@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=29">
+<link rel="stylesheet" href="styles.css?v=30">
 </head>
 <body>
 
@@ -22,6 +22,7 @@
     <div class="top-actions">
       <a class="icon-btn" href="index.html" title="অ্যাপে যান" aria-label="অ্যাপে যান">🏠</a>
       <button class="logout-btn hidden" id="logoutBtn" type="button">লগআউট</button>
+      <span class="pending-pill hidden" id="pendingPill" title="পেন্ডিং পেমেন্ট আছে">⏳</span>
     </div>
   </div>
 </header>
@@ -55,6 +56,7 @@
     </div>
 
     <div class="stats-row" id="adminStats"></div>
+    <div id="pendingBar" class="pending-bar hidden">⏳ <span id="pendingBarCount">0</span> পেন্ডিং</div>
 
     <div class="panel">
       <div class="admin-subtabs">
@@ -118,8 +120,8 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="supabase-config.js?v=29"></script>
-<script src="cloud.js?v=29"></script>
-<script src="admin.js?v=29"></script>
+<script src="supabase-config.js?v=30"></script>
+<script src="cloud.js?v=30"></script>
+<script src="admin.js?v=30"></script>
 </body>
 </html>
