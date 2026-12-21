@@ -368,6 +368,84 @@ a.icon-btn{text-decoration:none}
 .section-block{margin-top:22px}
 .section-head{margin-bottom:12px}
 .section-head h3{margin:0 0 4px;font-size:17px}
+
+/* ---------- policy modal ---------- */
+.link-btn{
+  display:inline-flex;align-items:center;justify-content:center;padding:6px 12px;
+  border:1px solid var(--line);background:#fff;color:var(--ink);
+  border-radius:999px;font-size:12.5px;font-weight:700;text-align:center;text-decoration:none;
+  white-space:nowrap;transition:background .2s,border-color .2s;line-height:1.4
+}
+.link-btn:hover{background:var(--blue-soft);border-color:var(--blue)}
+.link-btn:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.policy-links{display:flex;gap:6px;margin-top:8px;margin-bottom:12px;flex-wrap:wrap}
+.policy-links.center{justify-content:center}
+.policy-body{padding:12px;border:1px solid var(--line);border-radius:14px;background:#fffaf6;margin-top:8px}
+.policy-lead{font-size:13px;color:var(--muted);margin:0 0 12px}
+.policy-q{margin:8px 0}
+.policy-q summary{
+  cursor:pointer;font-size:13px;font-weight:600;color:var(--ink);
+  user-select:none;padding:6px 8px;border-radius:8px;background:#fff;border:1px solid var(--line)
+}
+.policy-q summary::-webkit-details-marker{display:none}
+.policy-q summary::before{content:"▸";color:var(--blue);float:right;margin-right:-4px}
+.policy-q[open] summary::before{content:"▾"}
+.policy-q>p{margin:6px 2px 10px;font-size:13px;line-height:1.65;color:#473930}
+.policy-q>summary:focus-visible{border-color:var(--blue);outline:2px solid var(--blue);outline-offset:2px}
+.policy-contact{font-size:13px;color:var(--muted);margin-top:8px}
+.policy-contact b{color:var(--ink)}
+
+/* ---------- sample preview cards ---------- */
+.sample-preview{margin:16px 0;padding:12px;border:1px solid var(--line);border-radius:14px;background:#fffaf6}
+.sample-preview .section-head{margin-bottom:8px}
+.sample-flag{
+  display:inline-block;background:var(--blue-soft);color:var(--blue);
+  font-size:11px;padding:2px 6px;border-radius:999px;margin-right:6px;margin-bottom:4px
+}
+.sample-grid{display:grid;gap:10px;margin-top:8px}
+@media(min-width:620px){.sample-grid{grid-template-columns:repeat(2,1fr)}}@media(min-width:900px){.sample-grid{grid-template-columns:repeat(3,1fr)}}
+.sample-card{
+  background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;
+  text-align:center;transition:box-shadow .15s
+}
+.sample-card:hover{box-shadow:0 6px 16px rgba(11,46,89,.08)}
+.sample-card .tag{font-size:11px;padding:2px 6px;border-radius:999px;background:#e2e8f0;color:#4a5568;margin-bottom:6px}
+.sample-card h4{font-size:14px;margin:4px 0 6px}
+.sample-card .meta{font-size:12px;color:var(--muted);margin-bottom:6px}
+.sample-card .meta span{margin-right:8px}
+.sample-card .due-badge{font-size:11px}
+.sample-card .due-badge.hot{color:#b45309}
+.sample-card .due-badge.soon{color:#7c2d12}
+.sample-card .btn{font-size:12px;padding:4px 8px}
+
+/* ---------- saved-deadline dashboard alert ---------- */
+.dash-saved-alert{
+  background:var(--blue-soft);border:1px solid var(--blue);
+  border-radius:12px;padding:12px 14px;margin:12px 0;color:var(--ink)
+}
+.dash-saved-alert .dash-saved-head{
+  display:flex;align-items:center;justify-content:space-between;font-size:13px;margin-bottom:8px
+}
+.dash-saved-alert .dash-saved-count{color:var(--muted);font-size:12px}
+.dash-deadlines{display:flex;flex-direction:column;gap:6px}
+.dash-due-row{
+  display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);
+  border-radius:10px;background:#fff;font-size:13px;transition:background .15s
+}
+.dash-due-row:hover{background:var(--blue-soft)}
+.dash-due-row .dash-due-main{flex:1;min-width:0}
+.dash-due-row .due-badge{font-size:11px;margin-left:4px}
+.dash-due-row .muted-text{font-size:11px;color:var(--muted);margin-left:8px}
+
+/* ---------- card share button ---------- */
+.share-ico{
+  border:0;background:transparent;color:var(--muted);padding:4px 6px;font-size:14px;
+  cursor:pointer;line-height:1;align-self:center
+}
+.share-ico:hover{color:var(--blue)}
+
+/* ---------- card foot flex tune ---------- */
+@media(max-width:620px){.card-foot{flex-wrap:wrap;align-items:center}}
 .section-head p{margin:0;color:var(--muted);font-size:13px}
 .plans-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 .plan-card{
@@ -605,6 +683,22 @@ td code{background:#fff4e8;color:#9a3412;padding:2px 6px;border-radius:6px;font-
   .upi-qr-box{width:190px}
   .upi-qr-side{align-items:center;text-align:center}
 }
+
+/* ============ v30: admin pending badge / quick approve ============ */
+.pending-pill{
+  display:inline-flex;align-items:center;justify-content:center;
+  background:#fef3c7;color:#b45309;border:1px solid #fcd34d;
+  border-radius:999px;padding:5px 10px;font-size:12px;font-weight:900;
+  cursor:pointer;animation:pulsePill 1.6s ease-in-out infinite;
+}
+@keyframes pulsePill{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+.pending-bar{
+  display:flex;align-items:center;gap:8px;background:#fffbeb;border:1px solid #fcd34d;
+  color:#92400e;border-radius:12px;padding:9px 13px;font-size:12.5px;font-weight:800;
+  margin-bottom:12px;cursor:pointer;
+}
+.pending-bar:hover{background:#fef3c7}
+.pending-bar b{color:#b45309}
 
 /* ============ v28: কাজের নাম / স্কিম (work description) ============ */
 .sheet-title-wrap{flex:1;min-width:0}
