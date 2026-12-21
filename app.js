@@ -15,6 +15,7 @@
   var STORE_AREA = "es_my_area_v1";
   var savedAreaMeta = {};
   var PAGE_SIZE = 60;
+  var APP_URL = "https://greenfriendnursery.in/";
 
   var installPrompt = null;
 
@@ -33,6 +34,7 @@
     tendersLoading: false,
     shown: PAGE_SIZE,
     dashAllDistricts: false,
+    samples: [],
     q: "", district: "all", block: "all", panchayat: "all", municipality: "all", sort: "closing", savedOnly: false
   };
 
@@ -339,6 +341,23 @@
       t.demo = true;
       return normalizeTender(t);
     });
+  }
+  /* 3 clearly-labelled sample tenders shown on the paywall before activation.
+     Dates are shifted relative to today so the preview never looks expired. */
+  function sampleTenders() {
+    if (state.samples && state.samples.length) return state.samples;
+    var base = (window.DEMO_TENDERS || []).slice(0, 3);
+    var now = Date.now();
+    state.samples = base.map(function (t, i) {
+      var copy = {};
+      for (var k in t) if (Object.prototype.hasOwnProperty.call(t, k)) copy[k] = t[k];
+      copy.demo = true;
+      copy.publishDate = new Date(now - (i + 1) * 86400000).toISOString().slice(0, 10);
+      copy.closingDate = new Date(now + (i + 2) * 86400000 + 15 * 3600000).toISOString();
+      copy.openingDate = "";
+      return normalizeTender(copy);
+    });
+    return state.samples;
   }
 
   /* ---------- scheme / work name (portal work description) ---------- */
@@ -800,6 +819,8 @@
         "</span><b>" + money(p.price_inr) + "</b></div>";
     }).join("");
 
+    var sampleHtml = samplePreviewHTML();
+
     return '' +
       '<div class="paywall-card">' +
         '<div class="paywall-header">' +
@@ -847,12 +868,164 @@
             '<button type="submit" class="btn primary btn-full">পেমেন্ট জমা দিন</button>' +
           "</form>" +
         "</div>" +
+        sampleHtml +
         '<div class="section-block">' +
           "<h3>আমার পেমেন্টের ইতিহাস</h3>" +
           '<div id="myPaymentHistory" class="table-wrap">' + historyHTML(state.paymentRequests) + "</div>" +
         "</div>" +
         '<p class="note">⚠️ E solution.in সরকারি অ্যাপ নয়। টেন্ডারের চূড়ান্ত তথ্যের জন্য সর্বদা <a href="https://wbtenders.gov.in/" target="_blank" rel="noopener">wbtenders.gov.in</a> দেখুন। পেমেন্টের পর অ্যাডমিন যাচাই করতে কিছুটা সময় লাগতে পারে।</p>' +
+        policyLinksHTML(true) +
       "</div>";
+  }
+  function samplePreviewHTML() {
+    var list = sampleTenders();
+    if (!list.length) return "";
+    return '<div class="section-block sample-preview">' +
+      '<div class="section-head">' +
+        '<h3>👀 নমুনা টেন্ডার প্রিভিউ <span class="sample-flag">ডেমো</span></h3>' +
+        '<p>সাবস্ক্রিপশন সক্রিয় হওয়ার আগে নিচের ৩টি নমুনা টেন্ডার দেখে নিন — এগুলো ডেমো ডেটা, আসল নয়। অ্যাডমিন অনুমোদন করলেই আসল সব টেন্ডার আনলক হবে।</p>' +
+      "</div>" +
+      '<div class="sample-grid">' +
+        list.map(function (t) {
+          return '<article class="sample-card">' +
+            '<div class="card-top"><span class="tag demo-tag">নমুনা / ডেমো</span>' + dueBadge(t.closingDate) + "</div>" +
+            "<h4>" + esc(displayTitle(t)) + "</h4>" +
+            '<p class="org">' + esc(locLabel(t)) + (t.category ? " · " + esc(t.category) : "") + "</p>" +
+            '<div class="meta"><span>শেষ: <b>' + esc(fmtDate(t.closingDate)) + "</b></span>" +
+              (t.value != null && t.value !== "" && !isNaN(Number(t.value)) ? "<span>মূল্য: <b>" + money(t.value) + "</b></span>" : "") +
+            "</div>" +
+            '<button type="button" class="btn primary sm" data-sample-open="' + esc(t.id) + '">নমুনা বিস্তারিত দেখুন →</button>' +
+          "</article>";
+        }).join("") +
+      "</div>" +
+    "</div>";
+  }
+  function policyLinksHTML(center) {
+    return '<div class="policy-links' + (center ? " center" : "") + '">' +
+      '<button type="button" class="link-btn" data-policy="faq">❓ সচরাচর প্রশ্ন</button>' +
+      '<button type="button" class="link-btn" data-policy="refund">💸 রিফান্ড নীতি</button>' +
+      '<button type="button" class="link-btn" data-policy="privacy">🔒 প্রাইভেসি পলিসি</button>' +
+      '<button type="button" class="link-btn" data-policy="terms">📜 শর্তাবলি</button>' +
+    "</div>";
+  }
+  function policyContactHTML() {
+    var phone = setting("support_phone", "+91 8918962894");
+    var email = setting("support_email", "");
+    var parts = [];
+    if (phone) parts.push("📞 " + esc(phone));
+    if (email) parts.push("✉️ " + esc(email));
+    return parts.length
+      ? '<p class="policy-contact"><b>সাপোর্ট:</b> ' + parts.join(" · ") + "</p>"
+      : "";
+  }
+  var POLICY_TITLES = {
+    faq: "❓ সচরাচর প্রশ্ন (FAQ)",
+    refund: "💸 রিফান্ড ও বাতিল নীতি",
+    privacy: "🔒 প্রাইভেসি পলিসি",
+    terms: "📜 ব্যবহারের শর্তাবলি"
+  };
+  function openPolicy(kind) {
+    if (!POLICY_TITLES[kind]) kind = "faq";
+    var body = "";
+    if (kind === "faq") {
+      var qa = [
+        ["E solution.in কী?",
+          "E solution.in পশ্চিমবঙ্গের সরকারি দপ্তর, পঞ্চায়েত, পৌরসভা ও সংস্থার সক্রিয় টেন্ডার এক জায়গায় বাংলায় দেখায়। এটি একটি বেসরকারি তথ্যসেবা — সরকারি অ্যাপ নয়।"],
+        ["টেন্ডারের তথ্য কোথা থেকে আসে?",
+          "মূলত wbtenders.gov.in ও tenders.wb.gov.in-এর মতো সরকারি পোর্টাল থেকে স্বয়ংক্রিয়ভাবে সংগ্রহ করা হয়। তবু তারিখ, মূল্য বা শর্ত বদলাতে পারে — বিডের আগে অবশ্যই সরকারি নোটিশ ও পোর্টাল মিলিয়ে নিন।"],
+        ["সাবস্ক্রিপশন কীভাবে সক্রিয় হয়?",
+          "UPI বা ব্যাংক পেমেন্টের পর UTR ও স্ক্রিনশট জমা দিলে অ্যাডমিন ম্যানুয়ালি যাচাই করে সাবস্ক্রিপশন সক্রিয় করেন। যাচাই হতে কিছুক্ষণ থেকে কয়েক ঘণ্টা লাগতে পারে।"],
+        ["পেমেন্টের পরেও সক্রিয় হচ্ছে না?",
+          "পেমেন্ট পেজে “🔄 স্ট্যাটাস রিফ্রেশ” চাপুন। কিছুক্ষণ পরেও না হলে সাপোর্ট নম্বরে UTR ও পেমেন্টের সময় জানান।"],
+        ["মেয়াদ বাড়ালে (রিনিউ) কী হয়?",
+          "চলমান সাবস্ক্রিপশন থাকলে নতুন দিনগুলো আগের মেয়াদ শেষ হওয়ার পর থেকে যোগ হয়। মেয়াদ শেষ হয়ে গেলে পেমেন্ট অনুমোদনের সময় থেকে নতুন মেয়াদ শুরু হয়।"],
+        ["একই অ্যাকাউন্ট একাধিক ফোন বা কম্পিউটারে চলবে?",
+          "হ্যাঁ, একই ইমেইল ও পাসওয়ার্ড দিয়ে যেকোনো ডিভাইসে লগইন করা যাবে।"],
+        ["ডকুমেন্ট ভল্টে কী আপলোড করা যায়?",
+          "বিডার ফাইল (সর্বোচ্চ ১০০ MB) এবং ওয়ার্ক অর্ডার বা অন্যান্য নথি (সর্বোচ্চ ৫ MB)। ফাইলগুলো প্রাইভেট স্টোরেজে থাকে — অন্য কাস্টমার দেখতে পারে না।"],
+        ["টেন্ডার ভুল বা পুরোনো মনে হলে?",
+          "সরকারি পোর্টালে আসল নোটিশ দেখুন এবং সাপোর্টে টেন্ডারের রেফারেন্স নম্বরসহ জানান।"],
+        ["AI সহকারী আছে কি?",
+          "বর্তমানে নেই। ভবিষ্যতে ফ্রি টিয়ার ও দৈনিক সীমা মেনে যোগ করা হতে পারে।"]
+      ];
+      body = '<p class="policy-lead">নিচের প্রশ্নগুলোতে ক্লিক করলে উত্তর দেখতে পাবেন।</p>' +
+        qa.map(function (x) {
+          return '<details class="policy-q"><summary>' + esc(x[0]) + "</summary><p>" + esc(x[1]) + "</p></details>";
+        }).join("");
+    } else if (kind === "refund") {
+      body = '<p class="policy-lead">শেষ আপডেট: ২০ ডিসেম্বর ২০২৬</p>' +
+        "<h3>টাকা ফেরত (Refund)</h3>" +
+        "<ul>" +
+          "<li>ডুপ্লিকেট পেমেন্ট, ভুল প্ল্যানে পেমেন্ট বা টেকনিক্যাল সমস্যার কারণে সাবস্ক্রিপশন না পেলে UTR ও লেনদেনের বিবরণসহ সাপোর্টে জানান। যাচাই করে <b>৫–৭ কার্যদিবসের মধ্যে</b> একই UPI/ব্যাংক অ্যাকাউন্টে টাকা ফেরত দেওয়া হবে।</li>" +
+          "<li>সাবস্ক্রিপশন সক্রিয় হয়ে যাওয়ার পর ডিজিটাল সেবা চালু হয়ে যায়, তাই সাধারণত টাকা ফেরত নয়। তবে সেবা প্রযুক্তিগত কারণে কাজ না করলে যাচাই করে মেয়াদ বাড়ানো বা সমন্বয় করা হবে।</li>" +
+          "<li>ভুল UPI আইডি বা অন্য কারও অ্যাকাউন্টে পাঠানো টাকার জন্য E solution.in দায়ী থাকবে না; তবে তথ্য দিলে উদ্ধারের চেষ্টা করা হবে।</li>" +
+          "<li>মিথ্যা UTR/স্ক্রিনশট বা প্রতারণার চেষ্টা ধরা পড়লে পেমেন্ট বাতিল ও অ্যাকাউন্ট স্থগিত করা হতে পারে।</li>" +
+        "</ul>" +
+        "<h3>রিফান্ড চাইতে কী পাঠাবেন?</h3>" +
+        "<p>UTR, পেমেন্টের তারিখ, পরিমাণ ও স্ক্রিনশট (থাকলে) সাপোর্টে পাঠান। আবেদন যাচাই করে ফলাফল জানানো হবে।</p>";
+    } else if (kind === "privacy") {
+      body = '<p class="policy-lead">শেষ আপডেট: ২০ ডিসেম্বর ২০২৬</p>' +
+        "<h3>আমরা কী তথ্য নিই</h3>" +
+        "<ul>" +
+          "<li>নাম, মোবাইল নম্বর, ইমেইল, ফার্ম/কোম্পানির নাম ও পাসওয়ার্ড (পাসওয়ার্ড এনক্রিপ্টেড অবস্থায় Supabase Auth-এ থাকে, আমরা দেখতে পাই না)।</li>" +
+          "<li>পেমেন্টের UTR, মাধ্যম, নোট ও স্ক্রিনশট — সাবস্ক্রিপশন যাচাইয়ের জন্য।</li>" +
+          "<li>আপনার আপলোড করা বিডার ফাইল, ওয়ার্ক অর্ডার বা অন্যান্য নথি — ডকুমেন্ট ভল্ট সেবার জন্য।</li>" +
+          "<li>সেভ করা টেন্ডার, পছন্দের এলাকা ও অ্যালার্ট সেটিংস — আপনার ডিভাইসের localStorage-এ থাকে।</li>" +
+        "</ul>" +
+        "<h3>তথ্য কীভাবে ব্যবহার হয়</h3>" +
+        "<ul>" +
+          "<li>লগইন, সাবস্ক্রিপশন যাচাই, ডকুমেন্ট ভল্ট ও টেন্ডার অ্যালার্ট চালানোর জন্য।</li>" +
+          "<li>আপনার ব্যক্তিগত তথ্য বা ডকুমেন্ট কোনো তৃতীয় পক্ষের কাছে বিক্রি বা ভাড়া দেওয়া হয় না।</li>" +
+        "</ul>" +
+        "<h3>তথ্য কোথায় রাখা হয়</h3>" +
+        "<ul>" +
+          "<li>Supabase-এর নিরাপদ ডেটাবেস ও প্রাইভেট স্টোরেজে; Row Level Security (RLS) দিয়ে সুরক্ষিত।</li>" +
+          "<li>পেমেন্ট স্ক্রিনশট ও ডকুমেন্ট শুধু আপনি ও অ্যাডমিন দেখতে পারেন — পাবলিক নয়, সরাসরি লিংক কারও সাথে শেয়ার হয় না।</li>" +
+          "<li>ব্রাউজারের নোটিফিকেশন শুধু আপনার অনুমতি নিয়ে চালু হয়; কোনো বিজ্ঞাপন ট্র্যাকার নেই।</li>" +
+        "</ul>" +
+        "<h3>মুছে ফেলা ও সংরক্ষণ</h3>" +
+        "<ul>" +
+          "<li>ডকুমেন্ট ভল্ট থেকে যেকোনো সময় নিজের ফাইল মুছে ফেলতে পারবেন।</li>" +
+          "<li>অ্যাকাউন্ট ও ব্যক্তিগত তথ্য মুছতে চাইলে সাপোর্টে যোগাযোগ করুন। পেমেন্ট ও হিসাবের রেকর্ড আইনি বা বিবাদ নিষ্পত্তির প্রয়োজনে কিছুদিন সংরক্ষণ করা হতে পারে।</li>" +
+        "</ul>" +
+        "<p>এই সেবা ১৮ বছরের কম বয়সীদের জন্য নয়। নীতি বদলালে এই পেজে জানানো হবে।</p>";
+    } else {
+      body = '<p class="policy-lead">শেষ আপডেট: ২০ ডিসেম্বর ২০২৬</p>' +
+        "<h3>সেবার ধরন</h3>" +
+        "<p>E solution.in একটি বেসরকারি টেন্ডার তথ্যসেবা ও PWA অ্যাপ। এটি কোনো সরকারি সংস্থা, দপ্তর বা পোর্টালের সঙ্গে সম্পর্কিত বা তাদের প্রতিনিধি নয়। সরকারি তথ্যের জন্য সর্বদা সংশ্লিষ্ট সরকারি পোর্টাল দেখুন।</p>" +
+        "<h3>তথ্যের নির্ভুলতা</h3>" +
+        "<ul>" +
+          "<li>টেন্ডারের তথ্য সরকারি পোর্টাল থেকে স্বয়ংক্রিয়ভাবে সংগ্রহ করা হয়; ভুল, দেরি, অসম্পূর্ণ বা পুরোনো তথ্য থাকতে পারে।</li>" +
+          "<li>বিড করার আগে মূল নোটিশ, তারিখ, EMD, যোগ্যতা ও শর্ত সরকারি পোর্টালে যাচাই করা আপনার দায়িত্ব। E solution.in কোনো টেন্ডার বা পেমেন্টের ফলাফলের দায় নেয় না।</li>" +
+        "</ul>" +
+        "<h3>সাবস্ক্রিপশন ও অ্যাকাউন্ট</h3>" +
+        "<ul>" +
+          "<li>সাবস্ক্রিপশন ম্যানুয়াল যাচাইয়ের পর সক্রিয় হয়; প্ল্যানের মূল্য ও মেয়াদ সাইটে দেখানো অনুযায়ী।</li>" +
+          "<li>একটি অ্যাকাউন্ট শুধু আপনি ব্যবহার করবেন; লগইন শেয়ার, স্ক্র্যাপিং, অটোমেটেড অপব্যবহার বা সেবার ক্ষতি নিষিদ্ধ।</li>" +
+          "<li>নিয়ম ভাঙলে, মিথ্যা পেমেন্ট তথ্য দিলে বা অপব্যবহার করলে অ্যাকাউন্ট স্থগিত বা বাতিল করা হতে পারে।</li>" +
+        "</ul>" +
+        "<h3>ডকুমেন্ট ভল্ট</h3>" +
+        "<ul>" +
+          "<li>আপলোড করা ফাইল আপনার নিজের বৈধ নথি হতে হবে; অবৈধ, ম্যালওয়্যারযুক্ত বা অন্যের গোপন তথ্যসম্বলিত ফাইল নয়।</li>" +
+          "<li>ফাইলের আকারের সীমা (বিডার ফাইল ১০০ MB, অন্যান্য ৫ MB) মানতে হবে।</li>" +
+        "</ul>" +
+        "<h3>দায়সীমা ও আইন</h3>" +
+        "<ul>" +
+          "<li>সেবা বন্ধ, বিলম্ব, ডেটা হারানো বা সিদ্ধান্তের কারণে পরোক্ষ ক্ষতির জন্য E solution.in দায়ী থাকবে না; আমাদের সর্বোচ্চ দায় আপনার পরিশোধিত ফি-এর সমান।</li>" +
+          "<li>এই শর্তাবলি ভারতের আইন অনুযায়ী পরিচালিত ও ব্যাখ্যাত হবে; বিরোধ পশ্চিমবঙ্গের উপযুক্ত আদালতের এখতিয়ারে থাকবে।</li>" +
+        "</ul>" +
+        "<p>শর্তাবলি বা নীতি যেকোনো সময় আপডেট হতে পারে; গুরুত্বপূর্ণ পরিবর্তন এই সাইটে জানানো হবে।</p>";
+    }
+    $("#sheet").innerHTML = '' +
+      '<div class="sheet-head">' +
+        '<div class="sheet-title-wrap"><h2 id="mTitle">' + esc(POLICY_TITLES[kind]) + "</h2></div>" +
+        '<button class="close" type="button" data-close aria-label="বন্ধ">✕</button>' +
+      "</div>" +
+      '<div class="policy-body">' + body + "</div>" +
+      policyContactHTML() +
+      policyLinksHTML(false) +
+      '<div class="detail-actions"><button class="btn primary" type="button" data-close>ঠিক আছে</button></div>';
+    openModal();
   }
   function bindPaywallCopy() {
     var planSel = $("#paymentPlanSelect");
@@ -944,6 +1117,7 @@
         '<button type="button" class="btn" data-account-upload="1">📎 পেমেন্ট স্ক্রিনশট আপলোড</button>' +
         '<button type="button" class="btn" data-account-renew="1">💳 প্ল্যান রিনিউ / পেমেন্ট</button>' +
         '<button type="button" class="btn" data-account-refresh="1">🔄 স্ট্যাটাস রিফ্রেশ</button>' +
+        '<button type="button" class="btn" data-policy="faq">❓ সহায়তা / FAQ</button>' +
       "</div>" +
       (state.paymentRequests && state.paymentRequests.length
         ? '<div class="section-block"><h3 style="font-size:14px;margin:0 0 8px">সাম্প্রতিক পেমেন্ট</h3><div class="table-wrap">' + historyHTML(state.paymentRequests.slice(0, 5)) + "</div></div>"
@@ -1159,6 +1333,7 @@
     if (t.value != null && t.value !== "" && !isNaN(Number(t.value))) lines.push("💰 টেন্ডার মূল্য: " + money(t.value));
     if (t.refNo) lines.push("🔎 রেফ: " + t.refNo);
     lines.push("🔗 " + (t.sourceUrl || "https://wbtenders.gov.in/"));
+    lines.push("📲 আরও টেন্ডার দেখুন: " + APP_URL);
     lines.push("— E solution.in (সরকারি অ্যাপ নয়)");
     return lines.join("\n");
   }
@@ -1216,6 +1391,7 @@
     if (t.value != null && t.value !== "" && !isNaN(Number(t.value))) desc.push("টেন্ডার মূল্য: " + money(t.value));
     desc.push("এলাকা: " + locLabel(t));
     if (t.sourceUrl) desc.push("সোর্স: " + t.sourceUrl);
+    desc.push("আরও টেন্ডার দেখুন: " + APP_URL);
     desc.push("E solution.in — সরকারি অ্যাপ নয়, তথ্য যাচাই করে বিড করুন।");
     var now = new Date();
     var lines = [
@@ -1327,6 +1503,33 @@
     });
     upcoming.sort(function (a, b) { return new Date(a.t.closingDate || 0) - new Date(b.t.closingDate || 0); });
 
+    // Saved tenders closing within 7 days — always visible, no notification permission needed
+    var savedSoon = [];
+    saved.forEach(function (id) {
+      var st = findTender(id);
+      if (!st) return;
+      var sd = daysLeft(st.closingDate);
+      if (sd != null && sd >= 0 && sd <= 7) savedSoon.push({ t: st, d: sd });
+    });
+    savedSoon.sort(function (a, b) { return new Date(a.t.closingDate || 0) - new Date(b.t.closingDate || 0); });
+    var savedHtml = "";
+    if (savedSoon.length) {
+      savedHtml = '<div class="dash-saved-alert" role="note">' +
+        '<div class="dash-saved-head"><span>🔖 <b>সেভ করা টেন্ডারের ডেডলাইন</b></span>' +
+          '<span class="dash-saved-count">' + savedSoon.length + "টি আগামী ৭ দিনে শেষ</span></div>" +
+        '<div class="dash-deadlines">' +
+          savedSoon.slice(0, 5).map(function (x) {
+            var st = x.t;
+            return '<button type="button" class="dash-due-row saved-due-row" data-dash-open="' + esc(st.id) + '">' +
+              '<span class="dash-due-main"><b>' + esc(displayTitle(st)) + "</b><small>শেষ: " + esc(fmtDate(st.closingDate)) + " · " + esc(locLabel(st)) + "</small></span>" +
+              dueBadge(st.closingDate) +
+            "</button>";
+          }).join("") +
+          (savedSoon.length > 5 ? '<p class="muted-text" style="margin:4px 2px 0">আরও ' + (savedSoon.length - 5) + "টি সেভ করা টেন্ডার শীঘ্রই শেষ হবে — নিচের তালিকায় দেখুন।</p>" : "") +
+        "</div>" +
+      "</div>";
+    }
+
     var counts = {};
     all.forEach(function (t) {
       var d = daysLeft(t.closingDate);
@@ -1384,6 +1587,7 @@
         "</div>" +
       "</div>" +
       kpis +
+      savedHtml +
       '<div class="dash-grid">' +
         '<div class="dash-panel"><h4>🗺️ জেলাভিত্তিক চলমান টেন্ডার</h4><div class="dash-bars">' + barsHtml + "</div></div>" +
         '<div class="dash-panel"><h4>⏳ শেষ হওয়ার পথে (সবচেয়ে আগে)</h4><div class="dash-deadlines">' + dueHtml + "</div></div>" +
@@ -1473,7 +1677,8 @@
       var key = id + "|" + (t.closingDate || "");
       if (notified[key]) return;
       notified[key] = now;
-      notifyUser("⏳ শেষ তারিখ ঘনিয়ে এসেছে", displayTitle(t) + " — " + fmtDate(t.closingDate));
+      var when = d === 0 ? "আজই শেষ" : d + " দিন বাকি";
+      notifyUser("⏳ সেভ করা টেন্ডারের ডেডলাইন ঘনিয়ে এসেছে", displayTitle(t) + " — শেষ: " + fmtDate(t.closingDate) + " (" + when + ")");
     });
     alerts.deadlineNotified = notified;
     alerts.lastCheck = now;
@@ -1699,6 +1904,7 @@
             ? '<div class="val"><small>পোর্টালে দেখুন</small></div>'
             : '<div class="val">' + money(t.value) + "<small>টেন্ডার মূল্য</small></div>") +
           '<span class="spacer"></span>' +
+          '<button class="btn share-ico" type="button" data-share="' + esc(t.id) + '" title="শেয়ার করুন" aria-label="শেয়ার করুন">📤</button>' +
           '<button class="btn" type="button" data-save="' + esc(t.id) + '" aria-label="সেভ">' + (isSaved ? "🔖 সেভড" : "🔖 সেভ") + "</button>" +
           '<button class="btn primary" type="button" data-open="' + esc(t.id) + '">বিস্তারিত →</button>' +
         "</div>" +
@@ -1730,6 +1936,8 @@
 
   function findTender(id) {
     for (var i = 0; i < state.tenders.length; i++) if (state.tenders[i].id === id) return state.tenders[i];
+    var samples = state.samples || [];
+    for (var j = 0; j < samples.length; j++) if (samples[j].id === id) return samples[j];
     return null;
   }
 
@@ -1824,10 +2032,14 @@
   /* ---------- actions ---------- */
   function toggleSave(id) {
     var i = saved.indexOf(id);
-    if (i === -1) { saved.push(id); toast("🔖 সেভ হয়েছে"); }
-    else { saved.splice(i, 1); toast("সেভ থেকে সরানো হয়েছে"); }
+    if (i === -1) {
+      saved.push(id);
+      var st = findTender(id);
+      toast("🔖 সেভ হয়েছে" + (st && st.closingDate ? " · শেষ তারিখ: " + fmtDate(st.closingDate) : ""));
+    } else { saved.splice(i, 1); toast("সেভ থেকে সরানো হয়েছে · ডেডলাইন রিমাইন্ডার বন্ধ হলো"); }
     writeJSON(STORE_SAVED, saved);
     renderList();
+    if (state.tendersLoaded) renderDashboard();
     if ($("#modal").classList.contains("show") && findTender(id)) openDetail(id);
   }
 
@@ -1836,11 +2048,15 @@
     if (!t) return;
     var head = displayTitle(t);
     var scheme = schemeName(t);
-    var text = head + "\n" + ((scheme && compactText(scheme) !== compactText(head)) ? "কাজ: " + scheme + "\n" : "") + "শেষ তারিখ: " + fmtDate(t.closingDate) + "\n" + (t.sourceUrl || "https://tenders.wb.gov.in/");
+    var text = head + "\n" +
+      ((scheme && compactText(scheme) !== compactText(head)) ? "কাজ: " + scheme + "\n" : "") +
+      "শেষ তারিখ: " + fmtDate(t.closingDate) + "\n" +
+      (t.sourceUrl || "https://wbtenders.gov.in/") + "\n" +
+      "📲 আরও টেন্ডার দেখুন: " + APP_URL;
     if (navigator.share) {
       navigator.share({ title: "E solution.in — টেন্ডার", text: text }).catch(function () {});
     } else if (navigator.clipboard) {
-      navigator.clipboard.writeText(text).then(function () { toast("কপি হয়েছে"); }, function () { toast("কপি করা যায়নি"); });
+      navigator.clipboard.writeText(text).then(function () { toast("টেন্ডারের তথ্য ও লিংক কপি হয়েছে ✅", "success"); }, function () { toast("কপি করা যায়নি"); });
     } else {
       toast(text);
     }
@@ -2085,6 +2301,8 @@
     });
 
     $("#paywallView").addEventListener("click", function (e) {
+      var sampleBtn = e.target.closest("[data-sample-open]");
+      if (sampleBtn) { openDetail(sampleBtn.getAttribute("data-sample-open")); return; }
       var docsBtn = e.target.closest("#openDocsBtn");
       if (docsBtn) { openDocs(); return; }
       var refreshBtn = e.target.closest("#refreshAuthBtn");
@@ -2256,7 +2474,16 @@
       var open = e.target.closest("[data-open]");
       if (open) { openDetail(open.getAttribute("data-open")); return; }
       var save = e.target.closest("[data-save]");
-      if (save) toggleSave(save.getAttribute("data-save"));
+      if (save) { toggleSave(save.getAttribute("data-save")); return; }
+      var share = e.target.closest("[data-share]");
+      if (share) { shareTender(share.getAttribute("data-share")); return; }
+    });
+
+    document.addEventListener("click", function (e) {
+      var pol = e.target.closest("[data-policy]");
+      if (!pol) return;
+      e.preventDefault();
+      openPolicy(pol.getAttribute("data-policy"));
     });
 
     $("#modal").addEventListener("click", function (e) {
