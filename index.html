@@ -15,7 +15,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="styles.css?v=29">
+<link rel="stylesheet" href="styles.css?v=30">
 </head>
 <body>
 
@@ -109,6 +109,12 @@
       <p>সক্রিয় সাবস্ক্রিপশন ছাড়া টেন্ডার তালিকা দেখা যাবে না — শুধু পেইড মেম্বারদের জন্য।</p>
     </div>
     <div id="publicPlansGrid" class="plans-grid"></div>
+    <div class="policy-links small" style="margin-top:8px;justify-content:flex-start">
+      <button type="button" class="link-btn" data-policy="faq">❓ FAQ</button>
+      <button type="button" class="link-btn" data-policy="refund">💸 রিফান্ড</button>
+      <button type="button" class="link-btn" data-policy="privacy">🔒 প্রাইভেসি</button>
+      <button type="button" class="link-btn" data-policy="terms">📜 শর্তাবলি</button>
+    </div>
   </section>
 </section>
 
@@ -192,6 +198,12 @@
       <a href="https://wbtenders.gov.in/" target="_blank" rel="noopener">wbtenders.gov.in</a> এবং
       <a href="https://tenders.wb.gov.in/" target="_blank" rel="noopener">tenders.wb.gov.in</a>।
     </div>
+    <div style="margin-top:8px;display:flex;gap:12px;font-size:12px;color:var(--muted)">
+      <a href="#" class="link-btn" data-policy="faq">FAQ</a>
+      <a href="#" class="link-btn" data-policy="refund">রিফান্ড</a>
+      <a href="#" class="link-btn" data-policy="privacy">প্রাইভেসি</a>
+      <a href="#" class="link-btn" data-policy="terms">শর্তাবলি</a>
+    </div>
     <div>© 2026 E solution.in · পশ্চিমবঙ্গ · <a href="admin.html">অ্যাডমিন</a></div>
   </footer>
 
@@ -214,9 +226,9 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="data.js?v=29"></script>
-<script src="supabase-config.js?v=29"></script>
-<script src="cloud.js?v=29"></script>
-<script src="app.js?v=29"></script>
+<script src="data.js?v=30"></script>
+<script src="supabase-config.js?v=30"></script>
+<script src="cloud.js?v=30"></script>
+<script src="app.js?v=30"></script>
 </body>
 </html>
