@@ -282,15 +282,53 @@
     if (!url) return;
     $$("[data-wa-support]").forEach(function (a) { a.setAttribute("href", url); });
   }
-  function shareApp() {
-    var text = "📲 E solution.in — পশ্চিমবঙ্গের সব জেলার সরকারি টেন্ডার এক জায়গায়, বাংলায়। শেষ তারিখ, রেফারেন্স নম্বর ও অফিসিয়াল লিংকসহ দেখুন: " + APP_URL;
+  function appShareText() {
+    return "📲 E solution.in — পশ্চিমবঙ্গের সব জেলার সরকারি টেন্ডার এক জায়গায়, বাংলায়।\n" +
+      "অ্যাপটি ফোনে ইনস্টল করতে লিংকটি খুলে 'অ্যাপ ইনস্টল' / 'Add to Home screen' চাপুন:\n" +
+      APP_URL + "\n" +
+      "— E solution.in (সরকারি অ্যাপ নয়)";
+  }
+  function copyAppLinkResult(ok) {
+    if (ok) toast("📋 অ্যাপের ইনস্টল লিংক কপি হয়েছে — বন্ধুকে পাঠিয়ে দিন ✅", "success");
+    else toast("লিংকটি কপি করুন: " + APP_URL);
+  }
+  function copyAppShareText() {
+    copyPlainText(appShareText()).then(copyAppLinkResult);
+  }
+  function nativeShareApp() {
     if (navigator.share) {
-      navigator.share({ title: "E solution.in — টেন্ডার অ্যাপ", text: text }).catch(function () {});
-    } else if (navigator.clipboard) {
-      navigator.clipboard.writeText(text).then(function () { toast("অ্যাপের লিংক কপি হয়েছে — বন্ধুকে পাঠিয়ে দিন ✅", "success"); }, function () { toast("কপি করা যায়নি"); });
+      navigator.share({ title: "E solution.in — টেন্ডার অ্যাপ", text: appShareText(), url: APP_URL }).then(function () {
+        toast("শেয়ার সম্পন্ন ✅", "success");
+      }).catch(function (err) {
+        if (err && err.name === "AbortError") return;
+        copyAppShareText();
+      });
     } else {
-      toast(text);
+      copyAppShareText();
     }
+  }
+  function shareApp() {
+    var wa = "https://wa.me/?text=" + encodeURIComponent(appShareText());
+    $("#sheet").innerHTML = '' +
+      '<div class="sheet-head"><div><h2 id="mTitle">📲 অ্যাপ শেয়ার করুন</h2>' +
+      '<p class="sheet-sub">বন্ধুদের এই ইনস্টল লিংক পাঠান</p></div>' +
+      '<button class="close" type="button" data-close aria-label="বন্ধ">✕</button></div>' +
+      '<p style="font-size:13.5px;color:#473930">লিংকটি খুললে বন্ধুরা E solution.in ফোনে ইনস্টল করে টেন্ডার দেখতে পারবে।</p>' +
+      '<div class="official-id-box">' +
+        '<div class="official-id-head"><span>🔗 অ্যাপ ইনস্টল লিংক</span>' +
+          '<button type="button" class="copy-id" data-copy-app-link="1">📋 কপি করুন</button></div>' +
+        '<b class="official-id">' + esc(APP_URL) + '</b>' +
+        '<ol class="official-steps">' +
+          '<li>লিংকটি খুলুন → ব্রাউজারে <b>ইনস্টল</b> বাটন বা ব্রাউজার মেনু থেকে <b>Add to Home screen</b> চাপুন।</li>' +
+          '<li>হোম স্ক্রিনে E solution.in আইকন বসে যাবে — সেখান থেকেই অ্যাপের মতো খুলবে।</li>' +
+        '</ol>' +
+      '</div>' +
+      '<div class="detail-actions">' +
+        '<a class="btn wa" href="' + esc(wa) + '" target="_blank" rel="noopener">💬 হোয়াটসঅ্যাপে পাঠান</a>' +
+        '<button class="btn primary" type="button" data-share-native="1">📤 অন্য অ্যাপে শেয়ার করুন</button>' +
+      '</div>' +
+      '<p class="note">লিংক খুললে ইন্টারনেট থেকেই অ্যাপের সর্বশেষ সংস্করণ পাওয়া যাবে — আলাদা করে ডাউনলোড করতে হবে না।</p>';
+    openModal();
   }
   function isActive() {
     var u = state.user;
@@ -1169,7 +1207,7 @@
         '<button type="button" class="btn" data-account-refresh="1">🔄 স্ট্যাটাস রিফ্রেশ</button>' +
         '<button type="button" class="btn" data-policy="faq">❓ সহায়তা / FAQ</button>' +
         waSupportBtnHTML("WhatsApp সাপোর্ট") +
-        '<button type="button" class="btn" data-share-app="1">📲 বন্ধুকে জানান</button>' +
+        '<button type="button" class="btn" data-share-app="1">📲 অ্যাপ শেয়ার / ইনস্টল লিংক</button>' +
       "</div>" +
       (state.paymentRequests && state.paymentRequests.length
         ? '<div class="section-block"><h3 style="font-size:14px;margin:0 0 8px">সাম্প্রতিক পেমেন্ট</h3><div class="table-wrap">' + historyHTML(state.paymentRequests.slice(0, 5)) + "</div></div>"
@@ -2201,7 +2239,7 @@
         '<a class="btn primary" href="https://wbtenders.gov.in/" target="_blank" rel="noopener">wbtenders.gov.in</a>' +
         '<a class="btn" href="https://tenders.wb.gov.in/" target="_blank" rel="noopener">tenders.wb.gov.in</a>' +
         waSupportBtnHTML("WhatsApp সাপোর্ট") +
-        '<button type="button" class="btn" data-share-app="1">📲 বন্ধুকে জানান</button>' +
+        '<button type="button" class="btn" data-share-app="1">📲 অ্যাপ শেয়ার / ইনস্টল লিংক</button>' +
       "</div>" +
       '<p class="note"><b>গুরুত্বপূর্ণ:</b> E solution.in সরকারি সংস্থা নয়। টেন্ডারের তারিখ, নথি বা শর্ত বদলাতে পারে। চূড়ান্ত তথ্যের জন্য সর্বদা সরকারি পোর্টাল দেখুন।</p>';
     openModal();
@@ -2319,7 +2357,10 @@
       '<button class="close" type="button" data-close aria-label="বন্ধ">✕</button></div>' +
       '<p style="margin:0 0 8px;font-size:13px;color:#473930">E solution.in একটি PWA অ্যাপ — কোনো ডাউনলোড বা Play Store লাগবে না। হোম স্ক্রিনে আইকন বসিয়ে অ্যাপের মতো ব্যবহার করুন।</p>' +
       inAppNote + steps +
-      '<div class="detail-actions"><button class="btn primary" type="button" data-close>ঠিক আছে</button></div>' +
+      '<div class="detail-actions">' +
+        '<button class="btn primary" type="button" data-close>ঠিক আছে</button>' +
+        '<button class="btn" type="button" data-share-app="1">📲 ইনস্টল লিংক শেয়ার করুন</button>' +
+      "</div>" +
       '<p class="note">ইনস্টল করা অ্যাপ নিজে থেকেই আপডেট হয়। ইন্টারনেট থাকলেই নতুন টেন্ডার দেখতে পাবেন।</p>';
     openModal();
   }
@@ -2681,6 +2722,10 @@
       if (e.target === $("#modal")) { closeModal(); return; }
       var close = e.target.closest("[data-close]");
       if (close) { closeModal(); return; }
+      var copyApp = e.target.closest("[data-copy-app-link]");
+      if (copyApp) { copyPlainText(APP_URL).then(copyAppLinkResult); return; }
+      var shareNative = e.target.closest("[data-share-native]");
+      if (shareNative) { nativeShareApp(); return; }
       var official = e.target.closest("[data-official]");
       if (official) { openOfficial(official.getAttribute("data-official")); return; }
       var copyOfficial = e.target.closest("[data-copy-official]");
