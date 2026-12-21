@@ -394,6 +394,11 @@ a.icon-btn{text-decoration:none}
 .policy-q>summary:focus-visible{border-color:var(--blue);outline:2px solid var(--blue);outline-offset:2px}
 .policy-contact{font-size:13px;color:var(--muted);margin-top:8px}
 .policy-contact b{color:var(--ink)}
+.policy-contact.center{text-align:center}
+.policy-wa{margin-top:6px;display:flex}
+.policy-wa.center{justify-content:center}
+.wa-link{color:#128c7e;border-color:#a7e3d6;background:#f0fdf9}
+.wa-link:hover{background:#dcfce7;border-color:#128c7e}
 
 /* ---------- sample preview cards ---------- */
 .sample-preview{margin:16px 0;padding:12px;border:1px solid var(--line);border-radius:14px;background:#fffaf6}
@@ -699,6 +704,26 @@ td code{background:#fff4e8;color:#9a3412;padding:2px 6px;border-radius:6px;font-
 }
 .pending-bar:hover{background:#fef3c7}
 .pending-bar b{color:#b45309}
+
+/* expiry reminders (v30.1) */
+.expiry-bar{
+  display:flex;align-items:center;gap:8px;background:#eff6ff;border:1px solid #bfdbfe;
+  color:#1e40af;border-radius:12px;padding:9px 13px;font-size:12.5px;font-weight:800;
+  margin-bottom:12px;cursor:pointer;
+}
+.expiry-bar:hover{background:#dbeafe}
+.expiry-notice{
+  background:#eff6ff;border:1px solid #bfdbfe;border-radius:14px;padding:12px 13px;margin-bottom:14px;
+}
+.expiry-notice-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:13px;color:#1e3a8a}
+.expiry-notice-head .muted-text{font-size:11px}
+.expiry-row{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fff;border:1px solid #dbeafe;
+  border-radius:10px;padding:8px 10px;margin-top:6px;
+}
+.expiry-main{flex:1;min-width:150px;font-size:13px}
+.expiry-main b{display:block;line-height:1.4;word-break:break-word}
+.expiry-main .cell-sub{margin-top:1px}
 
 /* ============ v28: কাজের নাম / স্কিম (work description) ============ */
 .sheet-title-wrap{flex:1;min-width:0}
