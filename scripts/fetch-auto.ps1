@@ -10,7 +10,8 @@
 param(
   [string]$StorePath = "",
   [string]$NewPath = "",
-  [string]$ValueCachePath = ""
+  [string]$ValueCachePath = "",
+  [string]$WorkCachePath = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -304,6 +305,20 @@ foreach ($org in $orgs) {
               if ($old.extended) { $wasExtended = $true }
             }
 
+            # Store the official Tender ID (e.g. 2026_ZPHD_5097092_3) in the
+            # summary column for auto rows. The app uses it to take the user to
+            # this exact work on the official portal. Summary text is hidden for
+            # auto rows, so this marker is never shown as a description.
+            $tenderId = ""
+            if ($null -ne $t.tenderId) { $tenderId = ([string]$t.tenderId).Trim() }
+            if ($tenderId -notmatch '^[A-Za-z0-9_\-]+$') { $tenderId = "" }
+            $summaryVal = $summaryText
+            if ($tenderId) {
+              $summaryVal = "TENDERID:" + $tenderId
+            } elseif ($null -ne $old -and ([string]$old.summary) -match '^TENDERID:') {
+              $summaryVal = [string]$old.summary
+            }
+
             $item = [ordered]@{
               id          = $itemId
               title       = $title
@@ -313,13 +328,14 @@ foreach ($org in $orgs) {
               location    = $district
               district    = $district
               category    = ""
+              workDesc    = ""
               value       = $null
               publishDate = ""
               closingDate = $closing.ToString("yyyy-MM-ddTHH:mm")
               openingDate = ""
               sourceUrl   = $sourceUrl
               pdfUrl      = ""
-              summary     = $summaryText
+              summary     = $summaryVal
               addedAt     = $addedAt
               auto        = $true
               demo        = $false
@@ -330,6 +346,9 @@ foreach ($org in $orgs) {
             if ($null -ne $old -and $null -ne $old.value -and [string]$old.value -ne "") {
               $oldNum = 0.0
               if ([double]::TryParse([string]$old.value, [System.Globalization.NumberStyles]::Float, $inv, [ref]$oldNum)) { $item.value = $oldNum }
+            }
+            if ($null -ne $old -and $null -ne $old.workDesc -and [string]$old.workDesc -ne "") {
+              $item.workDesc = [string]$old.workDesc
             }
 
             $byId[$itemId] = $item
@@ -386,12 +405,15 @@ foreach ($v in $byId.Values) {
 }
 $all = @($allList | Sort-Object -Property closingDate, refNo, title | Select-Object -First 60000)
 
-# ---------- fill tender value (public detail endpoint) ----------
-# The orgwise list endpoint returns tenderValue = null. The portal's public
-# detail endpoint (POST /home/tender-details {workItemId}) returns
+# ---------- fill tender value + work description (public detail endpoint) ----------
+# The orgwise list endpoint returns tenderValue = null and often a reference-only
+# tenderTitle (same as the tender reference). The portal's public detail endpoint
+# (POST /home/tender-details {workItemId}) returns
 # tenderOtherInfo.tenderWorkItemDetails.tenderValue for tenders where the
-# department publishes the value (showTenderValue = true). No captcha / login.
-# A local cache keeps tenders that have no published value from being re-asked.
+# department publishes the value (showTenderValue = true) and
+# tenderOtherInfo.tenderWorkItemDetails.workDescription for the actual work /
+# scheme name. No captcha / login. Local caches keep tenders that have no
+# published value / description from being re-asked.
 $valueCachePath = $ValueCachePath
 if ([string]::IsNullOrWhiteSpace($valueCachePath)) { $valueCachePath = Join-Path $root "scripts\value-cache.txt" }
 $valueCache = @{}
@@ -406,21 +428,47 @@ if (Test-Path -LiteralPath $valueCachePath) {
   } catch { $valueCache = @{} }
 }
 
-$valueCands = New-Object System.Collections.ArrayList
+$workCachePath = $WorkCachePath
+if ([string]::IsNullOrWhiteSpace($workCachePath)) { $workCachePath = Join-Path $root "scripts\work-cache.txt" }
+$workCache = @{}
+if (Test-Path -LiteralPath $workCachePath) {
+  try {
+    foreach ($line in [System.IO.File]::ReadAllLines($workCachePath, [System.Text.Encoding]::UTF8)) {
+      if ([string]::IsNullOrWhiteSpace($line)) { continue }
+      $p = $line.IndexOf("=")
+      if ($p -le 0) { continue }
+      $workCache[$line.Substring(0, $p)] = $line.Substring($p + 1)
+    }
+  } catch { $workCache = @{} }
+}
+
+function Clean-WorkDesc {
+  param([string]$s)
+  if ([string]::IsNullOrWhiteSpace($s)) { return "" }
+  $v = $s -replace '[\r\n\t]+', ' '
+  $v = $v -replace '\s{2,}', ' '
+  $v = $v.Trim()
+  if ($v.Length -gt 1200) { $v = $v.Substring(0, 1200).Trim() }
+  return $v
+}
+
+$detailCands = New-Object System.Collections.ArrayList
 $valueHave = 0
+$workHave = 0
 foreach ($v in $all) {
   if (-not $v.auto) { continue }
   $idStr = [string]$v.id
   if (-not $idStr.StartsWith("auto-wb-")) { continue }
   $wid = $idStr.Substring(8)
+
+  # value: keep known value, else use cache, else ask the detail endpoint
+  $needValue = $false
   $num = 0.0
   if ($null -ne $v.value -and [string]$v.value -ne "" -and [double]::TryParse([string]$v.value, [System.Globalization.NumberStyles]::Float, $inv, [ref]$num) -and $num -gt 0) {
     $v.value = $num
     $valueHave++
     if (-not $valueCache.ContainsKey($wid)) { $valueCache[$wid] = $num.ToString("0.######", $inv) }
-    continue
-  }
-  if ($valueCache.ContainsKey($wid)) {
+  } elseif ($valueCache.ContainsKey($wid)) {
     $cv = [string]$valueCache[$wid]
     if ($cv -ne "" -and $cv -ne "-") {
       $num = 0.0
@@ -429,36 +477,64 @@ foreach ($v in $all) {
         $valueHave++
       }
     }
-    continue
+  } else {
+    $needValue = $true
   }
-  [void]$valueCands.Add(@{ item = $v; wid = $wid })
+
+  # work description: prefer cache, keep pulled value (and seed cache), else ask
+  $wdProp = ""
+  if ($null -ne $v.workDesc) { $wdProp = Clean-WorkDesc ([string]$v.workDesc) }
+  if ($workCache.ContainsKey($wid)) {
+    $cw = [string]$workCache[$wid]
+    if ($cw -ne "" -and $cw -ne "-") {
+      $wdProp = Clean-WorkDesc $cw
+      $v.workDesc = $wdProp
+    } elseif ([string]::IsNullOrEmpty($wdProp)) {
+      $v.workDesc = ""
+    }
+  } elseif ($wdProp) {
+    $workCache[$wid] = $wdProp
+    $v.workDesc = $wdProp
+  }
+  if ($wdProp) { $workHave++ }
+  $needWork = -not $workCache.ContainsKey($wid)
+  if ($needValue -or $needWork) {
+    [void]$detailCands.Add(@{ item = $v; wid = $wid; needValue = $needValue; needWork = $needWork })
+  }
 }
-Write-Output ("value candidates=" + $valueCands.Count + " with_value=" + $valueHave)
+Write-Output ("detail candidates=" + $detailCands.Count + " with_value=" + $valueHave + " with_work=" + $workHave)
 
-$valueChecked = 0
+$detailChecked = 0
 $valueShown = 0
-$valueFailed = 0
-$valueBatchSize = 12
-$cacheDirty = 0
-$utf8v = New-Object System.Text.UTF8Encoding($false)
+$workShown = 0
+$detailFailed = 0
+$detailBatchSize = 12
+$valueDirty = 0
+$workDirty = 0
+$utf8c = New-Object System.Text.UTF8Encoding($false)
 
-function Save-ValueCache {
+function Save-CacheFile {
   param([string]$Path, [hashtable]$Cache)
   try {
     $dir = Split-Path -Parent $Path
     if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
     $outLines = New-Object System.Collections.ArrayList
-    foreach ($k in ($Cache.Keys | Sort-Object)) { [void]$outLines.Add([string]$k + "=" + [string]$Cache[$k]) }
+    foreach ($k in ($Cache.Keys | Sort-Object)) {
+      $val = ([string]$Cache[$k]) -replace '[\r\n\t]+', ' '
+      $val = ($val -replace '\s{2,}', ' ').Trim()
+      if ($val -eq "") { $val = "-" }
+      [void]$outLines.Add([string]$k + "=" + $val)
+    }
     $tmpCache = $Path + ".tmp"
-    [System.IO.File]::WriteAllLines($tmpCache, [string[]]$outLines.ToArray([string]), $utf8v)
+    [System.IO.File]::WriteAllLines($tmpCache, [string[]]$outLines.ToArray([string]), $utf8c)
     Move-Item -LiteralPath $tmpCache -Destination $Path -Force
   } catch { }
 }
 
 $candIdx = 0
-while ($candIdx -lt $valueCands.Count) {
-  $end = [Math]::Min($valueCands.Count, $candIdx + $valueBatchSize) - 1
-  $batch = @($valueCands[$candIdx..$end])
+while ($candIdx -lt $detailCands.Count) {
+  $end = [Math]::Min($detailCands.Count, $candIdx + $detailBatchSize) - 1
+  $batch = @($detailCands[$candIdx..$end])
   $candIdx = $end + 1
   $reqs = @()
   $tasks = @()
@@ -494,36 +570,56 @@ while ($candIdx -lt $valueCands.Count) {
     } catch { $st = -1 }
     if ($null -ne $reqs[$k]) { try { $reqs[$k].Dispose() } catch { } }
     if ($st -eq 200) {
-      $valueChecked++
-      $cacheDirty++
-      $saved = "-"
-      try {
-        $jj = $txt | ConvertFrom-Json
+      $detailChecked++
+      $parsedOk = $false
+      $jj = $null
+      try { $jj = $txt | ConvertFrom-Json; $parsedOk = ($null -ne $jj) } catch { $parsedOk = $false }
+      if ($parsedOk) {
         $w = $jj.tenderOtherInfo.tenderWorkItemDetails
-        $sv = ([string]$w.showTenderValue).ToLowerInvariant()
-        $tv = [string]$w.tenderValue
-        if ($sv -eq "true" -and -not [string]::IsNullOrWhiteSpace($tv)) {
-          $clean = $tv -replace '[^0-9\.]', ''
-          $num = 0.0
-          if ([double]::TryParse($clean, [System.Globalization.NumberStyles]::Float, $inv, [ref]$num) -and $num -gt 0) {
-            $saved = $num.ToString("0.######", $inv)
-            $c.item.value = $num
-            $valueShown++
-          }
+        if ($c.needValue) {
+          $valueDirty++
+          $saved = "-"
+          try {
+            $sv = ([string]$w.showTenderValue).ToLowerInvariant()
+            $tv = [string]$w.tenderValue
+            if ($sv -eq "true" -and -not [string]::IsNullOrWhiteSpace($tv)) {
+              $clean = $tv -replace '[^0-9\.]', ''
+              $num = 0.0
+              if ([double]::TryParse($clean, [System.Globalization.NumberStyles]::Float, $inv, [ref]$num) -and $num -gt 0) {
+                $saved = $num.ToString("0.######", $inv)
+                $c.item.value = $num
+                $valueShown++
+              }
+            }
+          } catch { }
+          $valueCache[[string]$c.wid] = $saved
         }
-      } catch { }
-      $valueCache[[string]$c.wid] = $saved
+        if ($c.needWork) {
+          $workDirty++
+          $savedWork = "-"
+          try {
+            $wd = Clean-WorkDesc ([string]$w.workDescription)
+            if ($wd) {
+              $savedWork = $wd
+              $c.item.workDesc = $wd
+              $workShown++
+            }
+          } catch { }
+          $workCache[[string]$c.wid] = $savedWork
+        }
+      }
     } else {
       if ($st -eq 401 -or $st -eq 403 -or $st -eq 419) { $authFail = $true }
-      $valueFailed++
+      $detailFailed++
     }
   }
   if ($authFail) { try { Connect-Portal } catch { } }
-  if ($cacheDirty -ge 150) { Save-ValueCache -Path $valueCachePath -Cache $valueCache; $cacheDirty = 0 }
-  if (($candIdx % 800) -lt $valueBatchSize) {
-    Write-Output ("value progress " + [Math]::Min($candIdx, $valueCands.Count) + "/" + $valueCands.Count + " shown=" + $valueShown + " failed=" + $valueFailed)
+  if ($valueDirty -ge 150) { Save-CacheFile -Path $valueCachePath -Cache $valueCache; $valueDirty = 0 }
+  if ($workDirty -ge 400) { Save-CacheFile -Path $workCachePath -Cache $workCache; $workDirty = 0 }
+  if (($candIdx % 600) -lt $detailBatchSize) {
+    Write-Output ("detail progress " + [Math]::Min($candIdx, $detailCands.Count) + "/" + $detailCands.Count + " value=" + $valueShown + " work=" + $workShown + " failed=" + $detailFailed)
   }
-  if ($candIdx -lt $valueCands.Count) { Start-Sleep -Milliseconds 8 }
+  if ($candIdx -lt $detailCands.Count) { Start-Sleep -Milliseconds 8 }
 }
 
 # drop cache entries for tenders that are no longer active
@@ -535,10 +631,20 @@ foreach ($v in $all) {
 foreach ($k in @($valueCache.Keys)) {
   if (-not $activeWids.ContainsKey($k)) { $valueCache.Remove($k) }
 }
-if ($valueCands.Count -gt 0 -or $cacheDirty -gt 0) { Save-ValueCache -Path $valueCachePath -Cache $valueCache }
+foreach ($k in @($workCache.Keys)) {
+  if (-not $activeWids.ContainsKey($k)) { $workCache.Remove($k) }
+}
+if ($detailCands.Count -gt 0 -or $valueDirty -gt 0) { Save-CacheFile -Path $valueCachePath -Cache $valueCache }
+if ($detailCands.Count -gt 0 -or $workDirty -gt 0) { Save-CacheFile -Path $workCachePath -Cache $workCache }
 $valueHidden = 0
-foreach ($v in $all) { if ($v.auto -and ($null -eq $v.value -or [string]$v.value -eq "")) { $valueHidden++ } }
-Write-Output ("values checked=" + $valueChecked + " shown=" + $valueShown + " failed=" + $valueFailed + " with_value=" + $valueHave + " missing_value=" + $valueHidden)
+$workMissing = 0
+foreach ($v in $all) {
+  if ($v.auto) {
+    if ($null -eq $v.value -or [string]$v.value -eq "") { $valueHidden++ }
+    if ([string]::IsNullOrWhiteSpace([string]$v.workDesc)) { $workMissing++ }
+  }
+}
+Write-Output ("details checked=" + $detailChecked + " value_shown=" + $valueShown + " work_shown=" + $workShown + " failed=" + $detailFailed + " with_value=" + $valueHave + " missing_value=" + $valueHidden + " missing_work=" + $workMissing)
 
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $outJson = "[]"
