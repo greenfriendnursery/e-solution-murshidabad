@@ -164,6 +164,7 @@
       state.documents = res[5] || [];
       renderStats();
       renderCurrentTab();
+      startPayPoll();
     }).catch(function (err) {
       if (handleErr(err)) return;
       toast(Cloud.errorMessage(err), "error");
@@ -183,6 +184,19 @@
       card("পেন্ডিং পেমেন্ট", pending) +
       card("মোট টেন্ডার", state.tenders.length);
     $("#cntPending").textContent = pending ? String(pending) : "";
+    // Update pending pill/bar UI
+    var pill = $("#pendingPill");
+    var bar = $("#pendingBar");
+    var countSpan = $("#pendingBarCount");
+    if (pending > 0) {
+      if (pill) { pill.classList.remove("hidden"); pill.textContent = "⏳ " + pending; }
+      if (bar) { bar.classList.remove("hidden"); countSpan.textContent = pending; }
+      document.title = "(" + pending + ") অ্যাডমিন — E solution.in";
+    } else {
+      if (pill) pill.classList.add("hidden");
+      if (bar) bar.classList.add("hidden");
+      document.title = "অ্যাডমিন — E solution.in";
+    }
   }
 
   function renderCurrentTab() {
@@ -221,7 +235,8 @@
         var action;
         if (p.status === "pending") {
           action = '<div class="action-group">' +
-            '<button type="button" class="btn sm success" data-pay-review="approved" data-id="' + esc(p.id) + '">✅ অনুমোদন</button>' +
+            '<button type="button" class="btn sm success" data-quick-approve="' + esc(p.id) + '" title="নোট ছাড়া সরাসরি অনুমোদন">⚡ দ্রুত অনুমোদন</button>' +
+            '<button type="button" class="btn sm" data-pay-review="approved" data-id="' + esc(p.id) + '">✅ অনুমোদন</button>' +
             '<button type="button" class="btn sm danger" data-pay-review="rejected" data-id="' + esc(p.id) + '">✕ বাতিল</button>' +
             "</div>";
         } else {
@@ -576,6 +591,59 @@
       (rows.length > 300 ? '<p class="muted-text">প্রথম ৩০০টি দেখানো হচ্ছে (মোট ' + rows.length + "টি)।</p>" : "");
   }
 
+  /* ---------- live refresh: new pending payments while panel is open ---------- */
+  var payPollTimer = null;
+  var knownPendingIds = null;
+  function refreshPayments(silent) {
+    if (!state.me || state.me.role !== "admin") return;
+    Cloud.adminListPayments().then(function (rows) {
+      var list = rows || [];
+      var pendingIds = list.filter(function (p) { return p.status === "pending"; }).map(function (p) { return String(p.id); });
+      if (knownPendingIds) {
+        var fresh = pendingIds.filter(function (id) { return knownPendingIds.indexOf(id) === -1; });
+        if (fresh.length) {
+          toast("🔔 " + fresh.length + "টি নতুন পেমেন্ট অনুরোধ এসেছে — যাচাই করুন!", "success");
+        }
+      }
+      knownPendingIds = pendingIds;
+      state.payments = list;
+      renderStats();
+      if (state.tab === "payments") renderPayments();
+    }).catch(function (err) {
+      if (!silent) handleErr(err);
+    });
+  }
+  function startPayPoll() {
+    if (payPollTimer) clearInterval(payPollTimer);
+    knownPendingIds = state.payments.filter(function (p) { return p.status === "pending"; }).map(function (p) { return String(p.id); });
+    payPollTimer = setInterval(function () {
+      if (!state.me || document.hidden) return;
+      refreshPayments(true);
+    }, 30000);
+  }
+  function quickApprove(btn) {
+    var id = btn.getAttribute("data-quick-approve");
+    if (!id) return;
+    var p = null;
+    for (var i = 0; i < state.payments.length; i++) if (String(state.payments[i].id) === String(id)) { p = state.payments[i]; break; }
+    if (!p) return;
+    var c = customerById(p.user_id);
+    var msg = "পেমেন্ট দ্রুত অনুমোদন করবেন?\n\n" +
+      "কাস্টমার: " + (c ? c.name : "—") + "\n" +
+      "UTR: " + (p.utr_number || "—") + " · " + money(p.amount_inr) + "\n\n" +
+      "নিশ্চিত হলে OK চাপুন।";
+    if (!window.confirm(msg)) return;
+    setBusy(btn, true, "অনুমোদন হচ্ছে…");
+    Cloud.adminReviewPayment(p.id, "approved", "দ্রুত অনুমোদন").then(function (res) {
+      toast((res && res.message) || "অনুমোদিত ✅", "success");
+      return loadAll();
+    }).catch(function (err) {
+      if (handleErr(err)) return;
+      toast(Cloud.errorMessage(err), "error");
+      setBusy(btn, false);
+    });
+  }
+
   /* ---------- events ---------- */
   function bind() {
     $("#loginForm").addEventListener("submit", function (e) {
@@ -598,10 +666,13 @@
     });
 
     $("#logoutBtn").addEventListener("click", function () {
+      if (payPollTimer) { clearInterval(payPollTimer); payPollTimer = null; }
+      knownPendingIds = null;
       Cloud.signOut().then(function () {
         state.me = null;
         state.review = null;
         closeModal();
+        document.title = "অ্যাডমিন — E solution.in";
         showGate();
         toast("লগআউট হয়েছে");
       });
@@ -614,6 +685,9 @@
       if (e.target === $("#adminModal")) { closeModal(); return; }
       var close = e.target.closest("[data-close]");
       if (close) { closeModal(); return; }
+
+      var quick = e.target.closest("[data-quick-approve]");
+      if (quick) { quickApprove(quick); return; }
 
       var review = e.target.closest("[data-pay-review]");
       if (review) {
@@ -631,10 +705,20 @@
 
       var sub = e.target.closest("[data-sub-action]");
       if (sub) { triggerSubAction(sub); return; }
+
+      // Pending pill / bar click -> switch to payments tab
+      var pill = e.target.closest("#pendingPill");
+      if (pill) { state.tab = "payments"; renderCurrentTab(); }
+      var bar = e.target.closest("#pendingBar");
+      if (bar) { state.tab = "payments"; renderCurrentTab(); }
     });
 
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape") closeModal();
+    });
+
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden && state.me && state.me.role === "admin") refreshPayments(true);
     });
 
     $("#tabSettings").addEventListener("submit", function (e) {
