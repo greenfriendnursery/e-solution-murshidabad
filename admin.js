@@ -111,6 +111,26 @@
   function activePlansList() {
     return state.plans.filter(function (p) { return p.is_active !== false; });
   }
+  /* customers whose subscription ends within 7 days, or expired within the last 30 days */
+  function renewalInfo() {
+    var soon = [], expired = [], now = Date.now();
+    (state.customers || []).forEach(function (c) {
+      if (c.role === "admin" || !c.subscription_end) return;
+      var end = Date.parse(c.subscription_end);
+      if (isNaN(end)) return;
+      var eff = effectiveStatus(c);
+      var fullDays = Math.floor((end - now) / 86400000);
+      if (eff === "active" && end - now <= 7 * 86400000) soon.push({ c: c, days: Math.max(0, fullDays), end: end });
+      else if (eff === "expired" && now - end <= 30 * 86400000) expired.push({ c: c, days: fullDays, end: end });
+    });
+    soon.sort(function (a, b) { return a.end - b.end; });
+    expired.sort(function (a, b) { return b.end - a.end; });
+    return { soon: soon, expired: expired };
+  }
+  function renewalBadge(x, kind) {
+    if (kind === "soon") return '<span class="status-badge status-pending">' + (x.days <= 0 ? "আজ শেষ" : x.days + " দিন বাকি") + "</span>";
+    return '<span class="status-badge status-expired">মেয়াদ শেষ</span>';
+  }
 
   /* ---------- modal ---------- */
   function openModal() {
@@ -196,6 +216,19 @@
       if (pill) pill.classList.add("hidden");
       if (bar) bar.classList.add("hidden");
       document.title = "অ্যাডমিন — E solution.in";
+    }
+    // Subscription expiry reminder bar
+    var exp = renewalInfo();
+    var expBar = $("#expiryBar");
+    var expText = $("#expiryBarText");
+    if (exp.soon.length || exp.expired.length) {
+      var bits = [];
+      if (exp.soon.length) bits.push(exp.soon.length + " জনের সাবস্ক্রিপশন ৭ দিনের মধ্যে শেষ হবে");
+      if (exp.expired.length) bits.push(exp.expired.length + " জনের মেয়াদ সম্প্রতি শেষ হয়েছে");
+      if (expText) expText.textContent = bits.join(" · ") + " — কাস্টমার তালিকায় দেখুন";
+      if (expBar) expBar.classList.remove("hidden");
+    } else if (expBar) {
+      expBar.classList.add("hidden");
     }
   }
 
@@ -395,6 +428,38 @@
   function renderCustomers() {
     var rows = state.customers.filter(function (c) { return c.role !== "admin"; });
     var el = $("#customersTable");
+    var noticeEl = $("#expiryNotice");
+    var fallbackPlan = activePlansList()[0] ? activePlansList()[0].id : "";
+    // Expiry / renewal notice panel
+    var exp = renewalInfo();
+    if (noticeEl) {
+      if (!exp.soon.length && !exp.expired.length) {
+        noticeEl.innerHTML = "";
+      } else {
+        var expRows = [];
+        exp.soon.forEach(function (x) {
+          expRows.push({ x: x, kind: "soon" });
+        });
+        exp.expired.slice(0, 8).forEach(function (x) {
+          expRows.push({ x: x, kind: "expired" });
+        });
+        noticeEl.innerHTML = '<div class="expiry-notice">' +
+          '<div class="expiry-notice-head"><b>⏰ মেয়াদ শেষের রিমাইন্ডার</b><span class="muted-text">৭ দিনের মধ্যে শেষ / সম্প্রতি শেষ হওয়া সাবস্ক্রিপশন</span></div>' +
+          expRows.map(function (r) {
+            var c = r.x.c, planId = c.plan_id || fallbackPlan;
+            return '<div class="expiry-row">' +
+              '<div class="expiry-main"><b>' + esc(c.name || "—") + "</b>" +
+                '<span class="cell-sub">' + esc(c.phone || c.email || "") + " · শেষ: " + esc(fmtDate(c.subscription_end)) + "</span></div>" +
+              renewalBadge(r.x, r.kind) +
+              (planId
+                ? '<button type="button" class="btn sm success" data-sub-action="activate" data-days="30" data-uid="' + esc(c.id) + '" data-plan="' + esc(planId) + '">রিনিউ +৩০ দিন</button>'
+                : "") +
+            "</div>";
+          }).join("") +
+          "</div>";
+      }
+    }
+    el.innerHTML = "";
     if (!rows.length) {
       el.innerHTML = '<p class="muted-text">এখনো কোনো কাস্টমার রেজিস্ট্রেশন করেনি।</p>';
       return;
@@ -405,7 +470,6 @@
       if (oa !== ob) return (oa == null ? 9 : oa) - (ob == null ? 9 : ob);
       return new Date(b.created_at || 0) - new Date(a.created_at || 0);
     });
-    var fallbackPlan = activePlansList()[0] ? activePlansList()[0].id : "";
     el.innerHTML = "<table><thead><tr>" +
       "<th>কাস্টমার</th><th>যোগাযোগ</th><th>স্ট্যাটাস</th><th>প্ল্যান ও মেয়াদ</th><th>নোট</th><th>সাবস্ক্রিপশন অ্যাকশন</th>" +
       "</tr></thead><tbody>" +
@@ -711,6 +775,9 @@
       if (pill) { state.tab = "payments"; renderCurrentTab(); }
       var bar = e.target.closest("#pendingBar");
       if (bar) { state.tab = "payments"; renderCurrentTab(); }
+      // Expiry bar click -> switch to customers tab
+      var expBar = e.target.closest("#expiryBar");
+      if (expBar) { state.tab = "customers"; renderCurrentTab(); }
     });
 
     document.addEventListener("keydown", function (e) {
