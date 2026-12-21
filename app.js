@@ -16,6 +16,8 @@
   var savedAreaMeta = {};
   var PAGE_SIZE = 60;
   var APP_URL = "https://greenfriendnursery.in/";
+  var WB_PORTAL_URL = "https://tenders.wb.gov.in/";
+  var WB_SEARCH_URL = "https://tenders.wb.gov.in/nggepnic/#/TenderSearch";
 
   var installPrompt = null;
 
@@ -348,6 +350,13 @@
     // public.tenders stores the portal work description of auto tenders in the
     // category column (auto tenders have no other category).
     if (auto && !workDesc) { workDesc = cat; cat = ""; }
+    // Auto rows keep the official Tender ID in summary as "TENDERID:<id>".
+    var rawSummary = String(row.summary || "");
+    var officialId = "";
+    if (auto && rawSummary.indexOf("TENDERID:") === 0) {
+      officialId = rawSummary.slice(9).trim();
+      if (!/^[A-Za-z0-9_-]+$/.test(officialId)) officialId = "";
+    }
     return normalizeTender({
       id: row.id,
       title: row.title || "",
@@ -362,9 +371,10 @@
       publishDate: row.publish_date || "",
       closingDate: row.closing_date || "",
       openingDate: row.opening_date || "",
-      sourceUrl: row.source_url || "https://wbtenders.gov.in/",
+      sourceUrl: row.source_url || WB_PORTAL_URL,
       pdfUrl: row.pdf_url || "",
-      summary: row.summary || "",
+      summary: rawSummary,
+      officialId: officialId,
       auto: !!row.auto,
       demo: !!row.demo,
       addedAt: row.added_at || "",
@@ -1373,8 +1383,10 @@
     lines.push("📍 " + locLabel(t));
     lines.push("⏳ শেষ তারিখ: " + fmtDate(t.closingDate));
     if (t.value != null && t.value !== "" && !isNaN(Number(t.value))) lines.push("💰 টেন্ডার মূল্য: " + money(t.value));
+    var waOid = tenderOfficialId(t);
+    if (waOid) lines.push("🆔 টেন্ডার আইডি: " + waOid);
     if (t.refNo) lines.push("🔎 রেফ: " + t.refNo);
-    lines.push("🔗 " + (t.sourceUrl || "https://wbtenders.gov.in/"));
+    lines.push("🔗 " + officialLinkFor(t));
     lines.push("📲 আরও টেন্ডার দেখুন: " + APP_URL);
     lines.push("— E solution.in (সরকারি অ্যাপ নয়)");
     return lines.join("\n");
@@ -1429,10 +1441,13 @@
     var scheme = schemeName(t);
     if (t.org) desc.push("দপ্তর / সংস্থা: " + String(t.org).split("||")[0].trim());
     if (scheme) desc.push("কাজের নাম / স্কিম: " + scheme);
+    var icsOid = tenderOfficialId(t);
+    if (icsOid) desc.push("টেন্ডার আইডি: " + icsOid);
     if (t.refNo) desc.push("রেফারেন্স নং: " + t.refNo);
     if (t.value != null && t.value !== "" && !isNaN(Number(t.value))) desc.push("টেন্ডার মূল্য: " + money(t.value));
     desc.push("এলাকা: " + locLabel(t));
-    if (t.sourceUrl) desc.push("সোর্স: " + t.sourceUrl);
+    var icsLink = officialLinkFor(t);
+    if (icsLink) desc.push("সোর্স: " + icsLink);
     desc.push("আরও টেন্ডার দেখুন: " + APP_URL);
     desc.push("E solution.in — সরকারি অ্যাপ নয়, তথ্য যাচাই করে বিড করুন।");
     var now = new Date();
@@ -1457,7 +1472,7 @@
     }
     lines.push("SUMMARY:" + icsEsc("টেন্ডার জমা দেওয়ার শেষ: " + head));
     lines.push("DESCRIPTION:" + icsEsc(desc.join("\n")));
-    if (t.sourceUrl) lines.push("URL:" + String(t.sourceUrl).replace(/[\r\n]/g, ""));
+    if (icsLink) lines.push("URL:" + String(icsLink).replace(/[\r\n]/g, ""));
     lines.push("BEGIN:VALARM");
     lines.push("TRIGGER:-P1D");
     lines.push("ACTION:DISPLAY");
@@ -1983,13 +1998,139 @@
     return null;
   }
 
+  /* ---------- official portal: Tender ID handoff ---------- */
+  function tenderOfficialId(t) {
+    if (!t) return "";
+    var id = String(t.officialId || "").trim();
+    if (!id) {
+      var sum = String(t.summary || "").trim();
+      if (t.auto && sum.indexOf("TENDERID:") === 0) id = sum.slice(9).trim();
+    }
+    return /^[A-Za-z0-9_-]+$/.test(id) ? id : "";
+  }
+  function isGenericPortalUrl(u) {
+    var s = String(u || "").trim();
+    if (!s) return true;
+    return /^https?:\/\/(www\.)?(tenders\.wb\.gov\.in|wbtenders\.gov\.in)(\/nggepnic)?\/?(#\/?)?$/i.test(s);
+  }
+  function officialDirectUrl(t) {
+    if (!t || t.demo) return "";
+    var u = String(t.sourceUrl || "").trim();
+    if (!u || !/^https?:\/\//i.test(u)) return "";
+    if (isGenericPortalUrl(u)) return "";
+    return u;
+  }
+  function officialLinkFor(t) {
+    var direct = officialDirectUrl(t);
+    if (direct) return direct;
+    if (t && !t.demo && (t.auto || tenderOfficialId(t) || String(t.refNo || "").trim())) return WB_SEARCH_URL;
+    return (t && t.sourceUrl) || WB_PORTAL_URL;
+  }
+  function legacyCopyPlainText(text) {
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      ta.style.top = "0";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (err) { ok = false; }
+      document.body.removeChild(ta);
+      return ok;
+    } catch (err) { return false; }
+  }
+  function copyPlainText(text) {
+    text = String(text == null ? "" : text);
+    if (!text) return Promise.resolve(false);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(
+        function () { return true; },
+        function () { return legacyCopyPlainText(text); }
+      );
+    }
+    return Promise.resolve(legacyCopyPlainText(text));
+  }
+  function copyOfficialId(val) {
+    val = String(val || "").trim();
+    if (!val) return;
+    copyPlainText(val).then(function (ok) {
+      if (ok) toast("📋 কপি হয়েছে: " + val + " — অফিসিয়াল পোর্টালের Search বক্সে পেস্ট করুন", "success");
+      else toast("কপি করা যায়নি — আইডি হাতে লিখে নিন: " + val, "error");
+    });
+  }
+  function openOfficial(id) {
+    var t = findTender(id);
+    if (!t) return;
+    if (t.demo) {
+      window.open(t.sourceUrl || WB_PORTAL_URL, "_blank", "noopener");
+      return;
+    }
+    var direct = officialDirectUrl(t);
+    if (direct) {
+      window.open(direct, "_blank", "noopener");
+      return;
+    }
+    var oid = tenderOfficialId(t);
+    var ref = String(t.refNo || "").trim();
+    var copyVal = oid || ref;
+    // Open synchronously inside the click so popup blockers allow the new tab.
+    window.open(WB_SEARCH_URL, "_blank", "noopener");
+    if (!copyVal) {
+      toast("অফিসিয়াল পোর্টালের Search পেজ খুলেছে — টেন্ডারের নাম বা রেফ দিয়ে খুঁজুন");
+      return;
+    }
+    copyPlainText(copyVal).then(function (ok) {
+      if (!ok) {
+        toast("অফিসিয়াল পোর্টাল খুলেছে — " + (oid ? "Tender ID: " : "রেফ নং: ") + copyVal, "error");
+        return;
+      }
+      if (oid) {
+        toast("✅ টেন্ডার আইডি কপি হয়েছে (" + copyVal + ") — পোর্টালে Tender ID বক্সে পেস্ট করে captcha দিন ও Search চাপুন", "success");
+      } else {
+        toast("✅ রেফারেন্স নং কপি হয়েছে (" + copyVal + ") — পোর্টালে Tender Ref. No. বক্সে পেস্ট করে captcha দিন ও Search চাপুন", "success");
+      }
+    });
+  }
+
   /* ---------- detail / info modals ---------- */
   function openDetail(id) {
     var t = findTender(id);
     if (!t) return;
     var isSaved = saved.indexOf(t.id) !== -1;
     var loc = locLabel(t);
-    var source = t.sourceUrl || "https://tenders.wb.gov.in/";
+    var source = officialLinkFor(t);
+    var officialId = tenderOfficialId(t);
+    var directUrl = officialDirectUrl(t);
+    var isDemo = !!t.demo;
+    var refTrim = String(t.refNo || "").trim();
+    var officialBox = "";
+    var primaryOfficial = "";
+    if (isDemo) {
+      primaryOfficial = '<a class="btn gold" href="' + esc(source) + '" target="_blank" rel="noopener">🌐 অফিসিয়াল সাইটে দেখুন</a>';
+    } else if (directUrl) {
+      primaryOfficial = '<a class="btn gold" href="' + esc(directUrl) + '" target="_blank" rel="noopener">🏛️ অফিসিয়াল সাইটে এই টেন্ডার দেখুন</a>';
+    } else {
+      var copyVal = officialId || refTrim;
+      var idLabel = officialId ? "🏛️ অফিসিয়াল টেন্ডার আইডি" : "🔎 অফিসিয়াল রেফারেন্স নং";
+      var fieldName = officialId ? "Tender ID" : "Tender Ref. No.";
+      var valWord = officialId ? "টেন্ডার আইডি" : "রেফারেন্স নং";
+      officialBox = '<div class="official-id-box">' +
+        '<div class="official-id-head"><span>' + idLabel + "</span>" +
+          (copyVal ? '<button type="button" class="copy-id" data-copy-official="' + esc(copyVal) + '">📋 কপি করুন</button>' : "") +
+        "</div>" +
+        (copyVal ? '<b class="official-id">' + esc(copyVal) + "</b>" : "") +
+        '<ol class="official-steps">' +
+          "<li>নিচের সোনালি বাটনে চাপলে " + (copyVal ? valWord + " কপি হয়ে " : "") + "অফিসিয়াল পোর্টালের <b>Search</b> পেজ নতুন ট্যাবে খুলবে।</li>" +
+          "<li>" + (copyVal ? "<b>" + fieldName + "</b> বক্সে পেস্ট করুন, " : "") + "captcha দিন ও <b>Search</b> চাপুন।</li>" +
+          "<li>তালিকায় এই টেন্ডারটি খুলে <b>View</b> চাপুন — সরকারি পেজে সব তথ্য দেখুন।</li>" +
+        "</ol></div>";
+      primaryOfficial = '<button class="btn gold" type="button" data-official="' + esc(t.id) + '">🏛️ অফিসিয়াল সাইটে এই টেন্ডার দেখুন</button>';
+    }
     var headTitle = displayTitle(t);
     var scheme = schemeName(t);
     var showSchemeBox = !!scheme && compactText(scheme) !== compactText(headTitle);
@@ -2026,10 +2167,12 @@
           ? '<div class="box"><small>টেন্ডার মূল্য</small><b>পোর্টালে দেখুন</b></div>'
           : '<div class="box"><small>টেন্ডার মূল্য</small><b>' + money(t.value) + "</b></div>") +
       "</div>" +
+      officialBox +
       '<div class="detail-actions">' +
+        primaryOfficial +
         (t.pdfUrl
           ? '<a class="btn gold" href="' + esc(t.pdfUrl) + '" target="_blank" rel="noopener">📄 PDF ডাউনলোড</a>'
-          : '<a class="btn gold" href="' + esc(source) + '" target="_blank" rel="noopener">🌐 অফিসিয়াল সাইটে দেখুন</a>') +
+          : "") +
         '<button class="btn" type="button" data-save="' + esc(t.id) + '">' + (isSaved ? "🔖 সেভড" : "🔖 সেভ করুন") + "</button>" +
         '<button class="btn" type="button" data-share="' + esc(t.id) + '">📤 শেয়ার</button>' +
         '<button class="btn wa" type="button" data-wa="' + esc(t.id) + '">💬 হোয়াটসঅ্যাপে পাঠান</button>' +
@@ -2092,10 +2235,12 @@
     if (!t) return;
     var head = displayTitle(t);
     var scheme = schemeName(t);
+    var shOid = tenderOfficialId(t);
     var text = head + "\n" +
       ((scheme && compactText(scheme) !== compactText(head)) ? "কাজ: " + scheme + "\n" : "") +
       "শেষ তারিখ: " + fmtDate(t.closingDate) + "\n" +
-      (t.sourceUrl || "https://wbtenders.gov.in/") + "\n" +
+      (shOid ? "টেন্ডার আইডি: " + shOid + "\n" : "") +
+      officialLinkFor(t) + "\n" +
       "📲 আরও টেন্ডার দেখুন: " + APP_URL;
     if (navigator.share) {
       navigator.share({ title: "E solution.in — টেন্ডার", text: text }).catch(function () {});
@@ -2536,6 +2681,10 @@
       if (e.target === $("#modal")) { closeModal(); return; }
       var close = e.target.closest("[data-close]");
       if (close) { closeModal(); return; }
+      var official = e.target.closest("[data-official]");
+      if (official) { openOfficial(official.getAttribute("data-official")); return; }
+      var copyOfficial = e.target.closest("[data-copy-official]");
+      if (copyOfficial) { copyOfficialId(copyOfficial.getAttribute("data-copy-official")); return; }
       var save = e.target.closest("[data-save]");
       if (save) { toggleSave(save.getAttribute("data-save")); return; }
       var share = e.target.closest("[data-share]");
