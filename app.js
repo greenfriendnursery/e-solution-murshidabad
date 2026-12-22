@@ -16,6 +16,7 @@
   var savedAreaMeta = {};
   var PAGE_SIZE = 60;
   var APP_URL = "https://greenfriendnursery.in/";
+  var APP_INSTALL_URL = APP_URL + "?install=1";
   var WB_PORTAL_URL = "https://tenders.wb.gov.in/";
   var WB_SEARCH_URL = "https://tenders.wb.gov.in/nggepnic/#/TenderSearch";
 
@@ -284,20 +285,20 @@
   }
   function appShareText() {
     return "📲 E solution.in — পশ্চিমবঙ্গের সব জেলার সরকারি টেন্ডার এক জায়গায়, বাংলায়।\n" +
-      "অ্যাপটি ফোনে ইনস্টল করতে লিংকটি খুলে 'অ্যাপ ইনস্টল' / 'Add to Home screen' চাপুন:\n" +
-      APP_URL + "\n" +
+      "এই লিংকে ক্লিক করলেই সরাসরি অ্যাপ ইনস্টল করার বাটন পাবেন:\n" +
+      APP_INSTALL_URL + "\n" +
       "— E solution.in (সরকারি অ্যাপ নয়)";
   }
   function copyAppLinkResult(ok) {
     if (ok) toast("📋 অ্যাপের ইনস্টল লিংক কপি হয়েছে — বন্ধুকে পাঠিয়ে দিন ✅", "success");
-    else toast("লিংকটি কপি করুন: " + APP_URL);
+    else toast("লিংকটি কপি করুন: " + APP_INSTALL_URL);
   }
   function copyAppShareText() {
     copyPlainText(appShareText()).then(copyAppLinkResult);
   }
   function nativeShareApp() {
     if (navigator.share) {
-      navigator.share({ title: "E solution.in — টেন্ডার অ্যাপ", text: appShareText(), url: APP_URL }).then(function () {
+      navigator.share({ title: "E solution.in — টেন্ডার অ্যাপ", text: appShareText() }).then(function () {
         toast("শেয়ার সম্পন্ন ✅", "success");
       }).catch(function (err) {
         if (err && err.name === "AbortError") return;
@@ -313,21 +314,21 @@
       '<div class="sheet-head"><div><h2 id="mTitle">📲 অ্যাপ শেয়ার করুন</h2>' +
       '<p class="sheet-sub">বন্ধুদের এই ইনস্টল লিংক পাঠান</p></div>' +
       '<button class="close" type="button" data-close aria-label="বন্ধ">✕</button></div>' +
-      '<p style="font-size:13.5px;color:#473930">লিংকটি খুললে বন্ধুরা E solution.in ফোনে ইনস্টল করে টেন্ডার দেখতে পারবে।</p>' +
+      '<p style="font-size:13.5px;color:#473930">লিংকটি খুললেই বন্ধুরা সরাসরি ইনস্টল বাটন দেখতে পাবে — তারপর এক ট্যাপে অ্যাপ ইনস্টল হবে।</p>' +
       '<div class="official-id-box">' +
         '<div class="official-id-head"><span>🔗 অ্যাপ ইনস্টল লিংক</span>' +
           '<button type="button" class="copy-id" data-copy-app-link="1">📋 কপি করুন</button></div>' +
-        '<b class="official-id">' + esc(APP_URL) + '</b>' +
+        '<b class="official-id">' + esc(APP_INSTALL_URL) + '</b>' +
         '<ol class="official-steps">' +
-          '<li>লিংকটি খুলুন → ব্রাউজারে <b>ইনস্টল</b> বাটন বা ব্রাউজার মেনু থেকে <b>Add to Home screen</b> চাপুন।</li>' +
-          '<li>হোম স্ক্রিনে E solution.in আইকন বসে যাবে — সেখান থেকেই অ্যাপের মতো খুলবে।</li>' +
+          '<li>লিংকটি খুলুন → <b>এখনই ইনস্টল করুন</b> বাটনে চাপুন।</li>' +
+          '<li>ইনস্টল উইন্ডো না এলে ব্রাউজার মেনু <b>⋮</b> → <b>Install app / Add to Home screen</b> চাপুন।</li>' +
         '</ol>' +
       '</div>' +
       '<div class="detail-actions">' +
         '<a class="btn wa" href="' + esc(wa) + '" target="_blank" rel="noopener">💬 হোয়াটসঅ্যাপে পাঠান</a>' +
         '<button class="btn primary" type="button" data-share-native="1">📤 অন্য অ্যাপে শেয়ার করুন</button>' +
       '</div>' +
-      '<p class="note">লিংক খুললে ইন্টারনেট থেকেই অ্যাপের সর্বশেষ সংস্করণ পাওয়া যাবে — আলাদা করে ডাউনলোড করতে হবে না।</p>';
+      '<p class="note">ইনস্টল করা ফ্রি — টেন্ডার দেখতে সাবস্ক্রিপশন নিতে হবে। অ্যাপ নিজে থেকেই আপডেট হয়।</p>';
     openModal();
   }
   function isActive() {
@@ -2252,6 +2253,9 @@
   function closeModal() {
     $("#modal").classList.remove("show");
     document.body.style.overflow = "";
+    if (isInstallLink() && window.history && history.replaceState) {
+      try { history.replaceState(null, "", APP_URL); } catch (e) {}
+    }
   }
 
   /* ---------- actions ---------- */
@@ -2315,69 +2319,166 @@
     var show = !standalone && !installDismissed() && !!shell && !shell.classList.contains("hidden");
     var b = $("#installBanner");
     if (b) b.style.display = show ? "" : "none";
+    $$("[data-install-strip]").forEach(function (el) {
+      el.classList.toggle("hidden", standalone);
+    });
     if (standalone) {
       var hb = $("#installBtn");
       if (hb) hb.classList.remove("show");
     }
     if (state.tendersLoaded) renderDashboard();
   }
-  function openInstallHelp() {
+  function isInstallLink() {
+    try {
+      return new URLSearchParams(window.location.search || "").get("install") === "1";
+    } catch (e) {
+      return /[?&]install=1(?:&|$)/.test(window.location.search || "");
+    }
+  }
+  function installPlatform() {
     var ua = navigator.userAgent || "";
-    var isAndroid = /Android/i.test(ua);
-    var isIOS = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
-    var inApp = /FBAN|FBAV|FB_IAB|Instagram|Line\/|WhatsApp|Twitter/i.test(ua);
-    var steps;
-    if (isIOS) {
-      steps = '<ol class="install-steps">' +
+    return {
+      ios: /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1),
+      android: /Android/i.test(ua),
+      inApp: /FBAN|FBAV|FB_IAB|Instagram|Line\/|WhatsApp|Twitter/i.test(ua)
+    };
+  }
+  function installStepsHTML() {
+    var p = installPlatform();
+    if (p.ios) {
+      return '<ol class="install-steps">' +
         "<li>এই সাইটটি <b>Safari</b> ব্রাউজারে খুলুন (Chrome-এ কাজ করবে না)।</li>" +
         "<li>নিচের <b>Share (⬆️)</b> বোতামে চাপ দিন।</li>" +
         "<li><b>Add to Home Screen</b> বেছে নিন।</li>" +
         "<li><b>Add</b> চাপুন — হোম স্ক্রিনে <b>E solution.in</b> আইকন বসে যাবে।</li>" +
         "</ol>";
-    } else if (isAndroid) {
-      steps = '<ol class="install-steps">' +
+    }
+    if (p.android) {
+      return '<ol class="install-steps">' +
         "<li>এই সাইটটি <b>Chrome</b> ব্রাউজারে খুলুন (হোয়াটসঅ্যাপ/ফেসবুকের ভেতরের ব্রাউজারে নয়)।</li>" +
         "<li>উপরে ডানদিকে <b>⋮</b> (তিন ডট) চাপুন।</li>" +
         "<li><b>Install app / অ্যাপ ইনস্টল করুন</b> বেছে নিন — না পেলে <b>Add to Home screen / হোম স্ক্রিনে যোগ করুন</b>।</li>" +
         "<li><b>Install / Add</b> চাপুন — হোম স্ক্রিনে <b>E solution.in</b> আইকন বসে যাবে।</li>" +
         "</ol>";
-    } else {
-      steps = '<ol class="install-steps">' +
-        "<li>এই সাইটটি <b>Chrome</b> বা <b>Edge</b> ব্রাউজারে খুলুন।</li>" +
-        "<li>অ্যাড্রেস বারের ডানদিকে <b>ইনস্টল আইকন</b> (⊕ / ছোট মনিটর চিহ্ন) চাপুন।</li>" +
-        "<li>না পেলে ব্রাউজার মেনু → <b>Install E solution.in</b> / <b>Apps → Install this site as an app</b>।</li>" +
-        "<li>ইনস্টল হলে অ্যাপটি আলাদা উইন্ডোতে ফুলস্ক্রিনে খুলবে।</li>" +
-        "</ol>";
     }
-    var inAppNote = inApp
-      ? '<p class="install-warn">⚠️ আপনি এখন হোয়াটসঅ্যাপ/ফেসবুকের ভেতরের ব্রাউজারে আছেন। উপরে <b>⋮</b> চেপে <b>“Open in Chrome” / “Open in browser”</b> দিন, তারপর আবার ইনস্টল করুন।</p>'
+    return '<ol class="install-steps">' +
+      "<li>এই সাইটটি <b>Chrome</b> বা <b>Edge</b> ব্রাউজারে খুলুন।</li>" +
+      "<li>অ্যাড্রেস বারের ডানদিকে <b>ইনস্টল আইকন</b> (⊕ / ছোট মনিটর চিহ্ন) চাপুন।</li>" +
+      "<li>না পেলে ব্রাউজার মেনু → <b>Install E solution.in</b> / <b>Apps → Install this site as an app</b>।</li>" +
+      "<li>ইনস্টল হলে অ্যাপটি আলাদা উইন্ডোতে ফুলস্ক্রিনে খুলবে।</li>" +
+      "</ol>";
+  }
+  function installInAppNote() {
+    if (!installPlatform().inApp) return "";
+    return '<p class="install-warn">⚠️ আপনি এখন হোয়াটসঅ্যাপ/ফেসবুকের ভেতরের ব্রাউজারে আছেন। উপরে <b>⋮</b> চেপে <b>“Open in Chrome” / “Open in browser”</b> দিন, তারপর আবার ইনস্টল করুন।</p>';
+  }
+  function chromeIntentUrl() {
+    return "intent://greenfriendnursery.in/?install=1#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" +
+      encodeURIComponent(APP_INSTALL_URL) + ";end";
+  }
+  function openInstallHelp() {
+    var p = installPlatform();
+    var chromeBtn = (p.android && p.inApp)
+      ? '<a class="btn primary" href="' + esc(chromeIntentUrl()) + '">🌐 Chrome-এ খুলুন</a>'
       : "";
     $("#sheet").innerHTML = '' +
       '<div class="sheet-head"><h2 id="mTitle">📲 অ্যাপ ইনস্টল করুন</h2>' +
       '<button class="close" type="button" data-close aria-label="বন্ধ">✕</button></div>' +
       '<p style="margin:0 0 8px;font-size:13px;color:#473930">E solution.in একটি PWA অ্যাপ — কোনো ডাউনলোড বা Play Store লাগবে না। হোম স্ক্রিনে আইকন বসিয়ে অ্যাপের মতো ব্যবহার করুন।</p>' +
-      inAppNote + steps +
-      '<div class="detail-actions">' +
+      installInAppNote() + installStepsHTML() +
+      '<div class="detail-actions">' + chromeBtn +
         '<button class="btn primary" type="button" data-close>ঠিক আছে</button>' +
         '<button class="btn" type="button" data-share-app="1">📲 ইনস্টল লিংক শেয়ার করুন</button>' +
       "</div>" +
       '<p class="note">ইনস্টল করা অ্যাপ নিজে থেকেই আপডেট হয়। ইন্টারনেট থাকলেই নতুন টেন্ডার দেখতে পাবেন।</p>';
     openModal();
   }
-  function startInstall() {
+  function openInstallLanding() {
+    var p = installPlatform();
+    var hasPrompt = !!installPrompt;
+    var chromeBtn = (p.android && p.inApp)
+      ? '<a class="btn primary" href="' + esc(chromeIntentUrl()) + '">🌐 Chrome-এ খুলুন</a>'
+      : "";
+    $("#sheet").innerHTML = '' +
+      '<div class="sheet-head"><div><h2 id="mTitle">📲 E solution.in ইনস্টল করুন</h2>' +
+      '<p class="sheet-sub">পশ্চিমবঙ্গের টেন্ডার অ্যাপ · ফ্রি ইনস্টল</p></div>' +
+      '<button class="close" type="button" data-close aria-label="বন্ধ">✕</button></div>' +
+      '<div class="install-landing">' +
+        '<img class="install-app-icon" src="icons/icon-192.png" alt="E solution.in">' +
+        '<h3>হোম স্ক্রিনে অ্যাপটি বসান</h3>' +
+        '<p>Play Store বা আলাদা ডাউনলোড লাগবে না — এক ট্যাপে অ্যাপের মতো খুলবে।</p>' +
+        '<button class="btn primary install-big" type="button" data-install-landing="1">⬇️ এখনই ইনস্টল করুন</button>' +
+        '<p class="install-hint" id="installLandingHint"></p>' +
+        installInAppNote() +
+        '<div id="installLandingSteps">' + installStepsHTML() + '</div>' +
+        '<div class="detail-actions">' + chromeBtn +
+          '<button class="btn" type="button" data-share-app="1">📲 বন্ধুকে ইনস্টল লিংক পাঠান</button>' +
+          '<button class="btn" type="button" data-close>পরে করব</button>' +
+        '</div>' +
+        '<p class="note">ইনস্টল করা অ্যাপ নিজে থেকেই আপডেট হয়। টেন্ডার দেখতে সাবস্ক্রিপশন লাগবে।</p>' +
+      '</div>';
+    openModal();
+    syncInstallLandingHint();
+  }
+  function syncInstallLandingHint() {
+    var hint = $("#installLandingHint");
+    if (!hint) return;
+    var p = installPlatform();
+    var steps = $("#installLandingSteps");
+    var btn = $("#sheet [data-install-landing]");
+    if (btn) btn.textContent = installPrompt ? "⬇️ এখনই ইনস্টল করুন" : "📖 ইনস্টল করার ধাপ দেখুন";
+    if (installPrompt) {
+      hint.textContent = "✅ ব্রাউজারের ইনস্টল উইন্ডো খুলতে প্রস্তুত — উপরের বাটনে চাপুন।";
+      if (steps) steps.classList.add("hidden");
+    } else {
+      hint.textContent = p.inApp
+        ? "ভেতরের ব্রাউজারে সরাসরি ইনস্টল হয় না — নিচের ধাপ দেখুন বা Chrome বাটনে চাপুন।"
+        : "উপরের বাটনে চাপুন; সরাসরি ইনস্টল উইন্ডো না এলে নিচের ধাপ অনুসরণ করুন।";
+      if (steps) steps.classList.remove("hidden");
+    }
+  }
+  function maybeOpenInstallLanding() {
+    if (!isInstallLink() || isStandalone()) return;
+    setTimeout(function () {
+      if (!isStandalone() && isInstallLink()) openInstallLanding();
+    }, 400);
+  }
+  function startInstall(fromLanding) {
     if (isStandalone()) { toast("অ্যাপ ইতিমধ্যে ইনস্টল করা আছে ✅", "success"); return; }
-    if (!installPrompt) { openInstallHelp(); return; }
+    if (!installPrompt) {
+      if (fromLanding) {
+        syncInstallLandingHint();
+        var steps = $("#installLandingSteps");
+        if (steps) steps.classList.remove("hidden");
+        toast(installPlatform().inApp
+          ? "আগে Chrome/Safari ব্রাউজারে খুলুন, তারপর ইনস্টল করুন।"
+          : "নিচের ধাপ অনুসরণ করে ইনস্টল করুন 👇");
+        return;
+      }
+      openInstallHelp();
+      return;
+    }
     var p = installPrompt;
     installPrompt = null;
-    try { p.prompt(); } catch (e) { openInstallHelp(); return; }
+    try { p.prompt(); } catch (e) {
+      if (fromLanding) openInstallLanding(); else openInstallHelp();
+      return;
+    }
     if (p.userChoice && typeof p.userChoice.then === "function") {
       p.userChoice.then(function (res) {
-        if (res && res.outcome === "accepted") { hideInstallBanner(); }
-        else { toast("ইনস্টল বাতিল হয়েছে — আবার চেষ্টা করতে পারেন।"); }
+        if (res && res.outcome === "accepted") {
+          hideInstallBanner();
+          if (fromLanding) closeModal();
+          toast("🎉 ইনস্টল শুরু হয়েছে — হোম স্ক্রিনে আইকন দেখুন ✅", "success");
+        } else {
+          toast("ইনস্টল বাতিল হয়েছে — আবার চেষ্টা করতে পারেন।");
+        }
         syncInstallUI();
-      }).catch(function () { syncInstallUI(); });
+        syncInstallLandingHint();
+      }).catch(function () { syncInstallUI(); syncInstallLandingHint(); });
     } else {
       syncInstallUI();
+      syncInstallLandingHint();
     }
   }
 
@@ -2681,7 +2782,6 @@
         }
         var dop = e.target.closest("[data-dash-open]");
         if (dop) { openDetail(dop.getAttribute("data-dash-open")); return; }
-        if (e.target.closest("[data-install-app]")) { startInstall(); return; }
         if (e.target.closest("[data-alert-toggle]")) { toggleAlerts(); return; }
         var refresh = e.target.closest("[data-dash-refresh]");
         if (refresh) {
@@ -2712,6 +2812,10 @@
     document.addEventListener("click", function (e) {
       var shareAppBtn = e.target.closest("[data-share-app]");
       if (shareAppBtn) { e.preventDefault(); shareApp(); return; }
+      var installLandingBtn = e.target.closest("[data-install-landing]");
+      if (installLandingBtn) { e.preventDefault(); startInstall(true); return; }
+      var installAppBtn = e.target.closest("[data-install-app]");
+      if (installAppBtn) { e.preventDefault(); startInstall(); return; }
       var pol = e.target.closest("[data-policy]");
       if (!pol) return;
       e.preventDefault();
@@ -2723,7 +2827,7 @@
       var close = e.target.closest("[data-close]");
       if (close) { closeModal(); return; }
       var copyApp = e.target.closest("[data-copy-app-link]");
-      if (copyApp) { copyPlainText(APP_URL).then(copyAppLinkResult); return; }
+      if (copyApp) { copyPlainText(APP_INSTALL_URL).then(copyAppLinkResult); return; }
       var shareNative = e.target.closest("[data-share-native]");
       if (shareNative) { nativeShareApp(); return; }
       var official = e.target.closest("[data-official]");
@@ -2813,6 +2917,7 @@
       installPrompt = e;
       $("#installBtn").classList.add("show");
       syncInstallUI();
+      syncInstallLandingHint();
     });
     $("#installBtn").addEventListener("click", function () { startInstall(); });
     var installBannerBtn = $("#installBannerBtn");
@@ -2851,6 +2956,7 @@
     Cloud.configure(window.ES_SUPABASE || {});
     bindEvents();
     syncInstallUI();
+    maybeOpenInstallLanding();
     restoreArea();
     renderDistricts();
     buildPlaceIndex();
