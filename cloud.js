@@ -16,6 +16,55 @@
   function configured() { return !!(cfg.url && cfg.anonKey); }
   function apiUrl(path) { return cfg.url + path; }
 
+  /* ---------- device identity (one user ID, one mobile) ---------- */
+  var DEVICE_KEY = "es_device_id_v1";
+  function randomDeviceId() {
+    var id = "";
+    try {
+      if (window.crypto && window.crypto.getRandomValues) {
+        var arr = new Uint8Array(16);
+        window.crypto.getRandomValues(arr);
+        for (var i = 0; i < arr.length; i++) id += ("0" + arr[i].toString(16)).slice(-2);
+      }
+    } catch (e) {}
+    if (id.length < 8) {
+      id = "";
+      for (var j = 0; j < 32; j++) id += Math.floor(Math.random() * 16).toString(16);
+    }
+    return "d" + id;
+  }
+  function deviceId() {
+    var id = "";
+    try { id = localStorage.getItem(DEVICE_KEY) || ""; } catch (e) {}
+    if (!/^[A-Za-z0-9_-]{8,128}$/.test(id)) {
+      id = randomDeviceId();
+      try { localStorage.setItem(DEVICE_KEY, id); } catch (e) {}
+    }
+    return id;
+  }
+  function deviceLabel() {
+    var ua = navigator.userAgent || "";
+    var os = "Device";
+    if (/Android/i.test(ua)) os = "Android";
+    else if (/iPhone|iPad|iPod/i.test(ua)) os = "iPhone/iPad";
+    else if (/Windows/i.test(ua)) os = "Windows";
+    else if (/Macintosh|Mac OS/i.test(ua)) os = "Mac";
+    else if (/Linux/i.test(ua)) os = "Linux";
+    var br = "Browser";
+    if (/Edg\//i.test(ua)) br = "Edge";
+    else if (/OPR\//i.test(ua)) br = "Opera";
+    else if (/SamsungBrowser/i.test(ua)) br = "Samsung Internet";
+    else if (/Firefox\//i.test(ua)) br = "Firefox";
+    else if (/Chrome\//i.test(ua)) br = "Chrome";
+    else if (/Safari\//i.test(ua)) br = "Safari";
+    var standalone = false;
+    try {
+      standalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+        window.navigator.standalone === true;
+    } catch (e) {}
+    return (os + " · " + br + (standalone ? " · অ্যাপ" : "")).slice(0, 120);
+  }
+
   function CloudError(message, data) {
     var e = new Error(message || "cloud_error");
     e.name = "CloudError";
@@ -101,6 +150,7 @@
       if (!s) throw CloudError("AUTH_REQUIRED");
       function doFetch(token) {
         var headers = Object.assign({}, baseHeaders(token), options.headers || {});
+        if (String(path || "").indexOf("/rest/v1/") === 0) headers["x-device-id"] = deviceId();
         return fetch(apiUrl(path), {
           method: options.method || "GET",
           headers: headers,
@@ -179,7 +229,24 @@
       return readJson(res).then(function (data) {
         if (!res.ok || !data.access_token) throw CloudError(rawMessage(data) || "cloud_error", data);
         var s = saveSession(data);
-        return { user: s.user };
+        var revoke = function () {
+          return fetch(apiUrl("/auth/v1/logout"), {
+            method: "POST",
+            headers: baseHeaders(s.access_token)
+          }).catch(function () {});
+        };
+        return rpc("register_device", { p_device_id: deviceId(), p_device_label: deviceLabel() }).then(function (reg) {
+          if (reg && reg.ok === true) return { user: s.user };
+          return revoke().then(function () {
+            clearSession();
+            throw CloudError((reg && reg.error) || "DEVICE_MISMATCH", reg);
+          });
+        }, function (err) {
+          return revoke().then(function () {
+            clearSession();
+            throw err;
+          });
+        });
       });
     });
   }
@@ -188,11 +255,15 @@
     var s = loadSession();
     var done = function () { clearSession(); };
     if (!s || !s.access_token) { done(); return Promise.resolve(); }
-    return fetch(apiUrl("/auth/v1/logout"), {
-      method: "POST",
-      headers: baseHeaders(s.access_token)
-    }).catch(function () {}).then(done);
+    var release = rpc("release_device", { p_device_id: deviceId() }).catch(function () {});
+    return release.then(function () {
+      return fetch(apiUrl("/auth/v1/logout"), {
+        method: "POST",
+        headers: baseHeaders(s.access_token)
+      }).catch(function () {});
+    }).then(done);
   }
+  function clearLocalSession() { clearSession(); }
 
   /* ---------- profile / session info ---------- */
   function effectiveStatus(profile) {
@@ -206,6 +277,35 @@
     return profile.subscription_status || "pending";
   }
 
+  function ensureDevice(profile) {
+    if (!profile || profile.role === "admin") return Promise.resolve(profile);
+    var did = deviceId();
+    if (profile.device_id === did) return Promise.resolve(profile);
+    if (profile.device_id) {
+      clearSession();
+      return Promise.reject(CloudError("DEVICE_MISMATCH", profile));
+    }
+    if (profile.device_reset_at) {
+      clearSession();
+      return Promise.reject(CloudError("DEVICE_RESET", profile));
+    }
+    /* legacy profile that was never bound — bind this device once */
+    return rpc("register_device", { p_device_id: did, p_device_label: deviceLabel() }).then(function (reg) {
+      if (!reg || reg.ok !== true) {
+        clearSession();
+        throw CloudError((reg && reg.error) || "DEVICE_MISMATCH", reg);
+      }
+      profile.device_id = did;
+      profile.device_label = deviceLabel();
+      profile.device_bound_at = new Date().toISOString();
+      return profile;
+    });
+  }
+
+  function checkDevice() {
+    return rpc("check_device", { p_device_id: deviceId() }).then(function (ok) { return ok === true; });
+  }
+
   function getMe() {
     return authedFetch("/auth/v1/user", { headers: { Accept: "application/json" } })
       .then(readJson)
@@ -216,8 +316,10 @@
         ]).then(function (res) {
           var profile = (Array.isArray(res[0]) && res[0][0]) || null;
           if (!profile) throw CloudError("PROFILE_MISSING");
-          profile.subscription_status = effectiveStatus(profile);
-          return { user: user, profile: profile, paymentRequests: res[1] || [] };
+          return ensureDevice(profile).then(function (p) {
+            p.subscription_status = effectiveStatus(p);
+            return { user: user, profile: p, paymentRequests: res[1] || [] };
+          });
         });
       });
   }
@@ -256,6 +358,8 @@
     var PAGE = 1000;
     var BATCH = 10;
     var cols = "id,title,ref_no,org,type,location,district,category,value,publish_date,closing_date,opening_date,source_url,pdf_url,summary,auto,demo,added_at,extended";
+    /* Expired tenders are dropped server-side too (closing_date is timestamptz). */
+    var liveFilter = "&closing_date=gt." + encodeURIComponent(new Date().toISOString());
     var all = [];
     var seen = {};
     var rounds = 0;
@@ -272,7 +376,7 @@
       var jobs = [];
       for (var i = 0; i < BATCH; i++) {
         (function (off) {
-          jobs.push(get("tenders?select=" + cols + "&order=id.asc&limit=" + PAGE + "&offset=" + off).then(function (rows) {
+          jobs.push(get("tenders?select=" + cols + "&order=id.asc&limit=" + PAGE + "&offset=" + off + liveFilter).then(function (rows) {
             return { off: off, rows: rows || [] };
           }));
         })(start + i * PAGE);
@@ -563,6 +667,9 @@
   function adminUpdateSettings(settings) {
     return rpc("admin_update_settings", { p_settings: settings });
   }
+  function adminResetDevice(userId) {
+    return rpc("admin_reset_device", { p_user_id: userId });
+  }
 
   /* ---------- friendly errors ---------- */
   function errorMessage(err) {
@@ -574,6 +681,9 @@
       AUTH_REQUIRED: "আগে লগইন করুন।",
       NO_REFRESH: "আবার লগইন করুন।",
       PROFILE_MISSING: "প্রোফাইল পাওয়া যায়নি — আবার লগইন করুন।",
+      DEVICE_MISMATCH: "🔒 এই আইডি অন্য একটি মোবাইলে লগইন করা আছে। একটি আইডি একসাথে শুধু একটি মোবাইলে চলে। মোবাইল বদলালে অ্যাডমিনকে ডিভাইস রিসেট করতে বলুন।",
+      DEVICE_RESET: "🔒 ডিভাইস রিসেট হয়েছে — এখন আবার লগইন করুন।",
+      DEVICE_ID_INVALID: "ডিভাইস শনাক্ত করা যায়নি — আবার চেষ্টা করুন।",
       PLAN_NOT_FOUND: "প্ল্যানটি পাওয়া যায়নি।",
       UTR_REQUIRED: "UTR / Transaction ID দিন।",
       UTR_PENDING: "এই UTR আগেই জমা হয়েছে — অনুমোদনের অপেক্ষায় আছে।",
@@ -613,6 +723,10 @@
     signUp: signUp,
     signIn: signIn,
     signOut: signOut,
+    clearLocalSession: clearLocalSession,
+    deviceId: deviceId,
+    deviceLabel: deviceLabel,
+    checkDevice: checkDevice,
     getMe: getMe,
     getBootstrap: getBootstrap,
     listTenders: listTenders,
@@ -632,6 +746,7 @@
     adminSetSubscription: adminSetSubscription,
     adminUpdatePlan: adminUpdatePlan,
     adminUpdateSettings: adminUpdateSettings,
+    adminResetDevice: adminResetDevice,
     effectiveStatus: effectiveStatus,
     errorMessage: errorMessage
   };
