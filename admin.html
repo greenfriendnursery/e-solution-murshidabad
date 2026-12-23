@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=35">
+<link rel="stylesheet" href="styles.css?v=36">
 </head>
 <body>
 
@@ -73,6 +73,14 @@
       </div>
 
       <div id="tabCustomers" class="admin-panel hidden">
+        <div class="admin-search">
+          <label class="searchbox">
+            <span>🔍</span>
+            <input id="customerSearch" type="search" placeholder="নাম, মোবাইল, ইমেইল, কোম্পানি বা ডিভাইস দিয়ে খুঁজুন…" autocomplete="off" aria-label="কাস্টমার খুঁজুন">
+          </label>
+          <button type="button" id="clearCustomerSearch" class="btn sm hidden">✕ মুছুন</button>
+          <span id="customerSearchCount" class="muted-text"></span>
+        </div>
         <div id="expiryNotice"></div>
         <div id="customersTable" class="table-wrap"></div>
       </div>
@@ -122,8 +130,8 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="supabase-config.js?v=35"></script>
-<script src="cloud.js?v=35"></script>
-<script src="admin.js?v=35"></script>
+<script src="supabase-config.js?v=36"></script>
+<script src="cloud.js?v=36"></script>
+<script src="admin.js?v=36"></script>
 </body>
 </html>
