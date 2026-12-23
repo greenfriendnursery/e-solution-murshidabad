@@ -25,7 +25,8 @@
     settings: {},
     tenders: [],
     tab: "payments",
-    review: null
+    review: null,
+    customerQuery: ""
   };
 
   /* ---------- helpers ---------- */
@@ -426,9 +427,20 @@
 
   /* ---------- customers ---------- */
   function renderCustomers() {
-    var rows = state.customers.filter(function (c) { return c.role !== "admin"; });
+    var allRows = state.customers.filter(function (c) { return c.role !== "admin"; });
+    var q = String(state.customerQuery || "").trim().toLowerCase();
+    var rows = q ? allRows.filter(function (c) {
+      var hay = [c.name, c.company_name, c.phone, c.email, c.device_label, c.notes].join(" ").toLowerCase();
+      return hay.indexOf(q) !== -1;
+    }) : allRows.slice();
     var el = $("#customersTable");
     var noticeEl = $("#expiryNotice");
+    var searchCount = $("#customerSearchCount");
+    var clearBtn = $("#clearCustomerSearch");
+    if (clearBtn) clearBtn.classList.toggle("hidden", !q);
+    if (searchCount) searchCount.textContent = q
+      ? (rows.length + " / " + allRows.length + " জন পাওয়া গেছে")
+      : (allRows.length ? ("মোট " + allRows.length + " জন কাস্টমার") : "");
     var fallbackPlan = activePlansList()[0] ? activePlansList()[0].id : "";
     // Expiry / renewal notice panel
     var exp = renewalInfo();
@@ -461,7 +473,9 @@
     }
     el.innerHTML = "";
     if (!rows.length) {
-      el.innerHTML = '<p class="muted-text">এখনো কোনো কাস্টমার রেজিস্ট্রেশন করেনি।</p>';
+      el.innerHTML = '<p class="muted-text">' + (q
+        ? "এই খোঁজে কোনো কাস্টমার পাওয়া যায়নি। অন্য নাম, নম্বর বা ইমেইল দিয়ে দেখুন।"
+        : "এখনো কোনো কাস্টমার রেজিস্ট্রেশন করেনি।") + "</p>";
       return;
     }
     rows.sort(function (a, b) {
@@ -754,12 +768,30 @@
       });
     });
 
+    var customerSearch = $("#customerSearch");
+    if (customerSearch) {
+      customerSearch.addEventListener("input", function () {
+        state.customerQuery = customerSearch.value || "";
+        renderCustomers();
+      });
+    }
+    var clearCustomerSearch = $("#clearCustomerSearch");
+    if (clearCustomerSearch) {
+      clearCustomerSearch.addEventListener("click", function () {
+        state.customerQuery = "";
+        if (customerSearch) { customerSearch.value = ""; customerSearch.focus(); }
+        renderCustomers();
+      });
+    }
+
     $("#logoutBtn").addEventListener("click", function () {
       if (payPollTimer) { clearInterval(payPollTimer); payPollTimer = null; }
       knownPendingIds = null;
       Cloud.signOut().then(function () {
         state.me = null;
         state.review = null;
+        state.customerQuery = "";
+        if (customerSearch) customerSearch.value = "";
         closeModal();
         document.title = "অ্যাডমিন — E solution.in";
         showGate();
