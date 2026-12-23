@@ -84,6 +84,15 @@
     if (isNaN(d.getTime())) return null;
     return Math.ceil((d.getTime() - Date.now()) / 86400000);
   }
+  /* Only tenders whose closing date/time is still in the future are shown. */
+  function isLiveTender(t) {
+    if (!t) return false;
+    var raw = t.closingDate;
+    if (!raw) return false;
+    var ms = Date.parse(raw);
+    if (isNaN(ms)) return true;
+    return ms > Date.now();
+  }
   function dueBadge(iso) {
     var n = daysLeft(iso);
     if (n == null) return "";
@@ -378,6 +387,24 @@
     try { Cloud.signOut(); } catch (e) {}
     route();
     toast("সেশন শেষ — আবার লগইন করুন।", "error");
+    return true;
+  }
+  function isDeviceError(err) {
+    var m = rawError(err);
+    return m === "DEVICE_MISMATCH" || m === "DEVICE_RESET" || m === "DEVICE_ID_INVALID";
+  }
+  function handleDeviceLoss(err) {
+    if (!isDeviceError(err)) return false;
+    state.user = null;
+    state.paymentRequests = [];
+    state.documents = [];
+    state.docsLoaded = false;
+    state.view = "tenders";
+    state.tendersLoaded = false;
+    state.tenders = [];
+    try { Cloud.clearLocalSession(); } catch (e) {}
+    route();
+    toast(Cloud.errorMessage(err), "error");
     return true;
   }
 
@@ -1027,7 +1054,7 @@
         ["মেয়াদ বাড়ালে (রিনিউ) কী হয়?",
           "চলমান সাবস্ক্রিপশন থাকলে নতুন দিনগুলো আগের মেয়াদ শেষ হওয়ার পর থেকে যোগ হয়। মেয়াদ শেষ হয়ে গেলে পেমেন্ট অনুমোদনের সময় থেকে নতুন মেয়াদ শুরু হয়।"],
         ["একই অ্যাকাউন্ট একাধিক ফোন বা কম্পিউটারে চলবে?",
-          "হ্যাঁ, একই ইমেইল ও পাসওয়ার্ড দিয়ে যেকোনো ডিভাইসে লগইন করা যাবে।"],
+          "না — একটি আইডি একসাথে শুধু একটি মোবাইলে চলে। অন্য মোবাইলে লগইন করতে চাইলে আগে পুরোনো মোবাইলে লগআউট করুন, অথবা WhatsApp-এ অ্যাডমিনকে জানিয়ে ডিভাইস রিসেট করান। মোবাইল বদলালে পুরোনো মোবাইলে সেশন নিজেই বন্ধ হয়ে যাবে।"],
         ["ডকুমেন্ট ভল্টে কী আপলোড করা যায়?",
           "বিডার ফাইল (সর্বোচ্চ ১০০ MB) এবং ওয়ার্ক অর্ডার বা অন্যান্য নথি (সর্বোচ্চ ৫ MB)। ফাইলগুলো প্রাইভেট স্টোরেজে থাকে — অন্য কাস্টমার দেখতে পারে না।"],
         ["টেন্ডার ভুল বা পুরোনো মনে হলে?",
@@ -1199,6 +1226,7 @@
         '<div class="box"><small>মোবাইল</small><b>' + esc(u.phone || "—") + "</b></div>" +
         '<div class="box"><small>ফার্ম / কোম্পানি</small><b>' + esc(u.company_name || "—") + "</b></div>" +
         '<div class="box"><small>ইমেইল</small><b>' + esc(u.email || "—") + "</b></div>" +
+        (admin ? "" : '<div class="box"><small>🔒 বাঁধা ডিভাইস</small><b>' + esc(u.device_label || "এই মোবাইল") + "</b></div>") +
       "</div>" +
       '<div class="detail-actions">' +
         (admin ? '<a class="btn primary" href="admin.html">⚙️ অ্যাডমিন প্যানেল</a>' : "") +
@@ -1213,6 +1241,7 @@
       (state.paymentRequests && state.paymentRequests.length
         ? '<div class="section-block"><h3 style="font-size:14px;margin:0 0 8px">সাম্প্রতিক পেমেন্ট</h3><div class="table-wrap">' + historyHTML(state.paymentRequests.slice(0, 5)) + "</div></div>"
         : "") +
+      (admin ? "" : '<p class="device-lock-note">🔒 এই আইডি একটি মোবাইলে বাঁধা। অন্য মোবাইলে লগইন করা যাবে না। মোবাইল বদলালে আগে পুরোনো মোবাইলে লগআউট করুন, না হলে অ্যাডমিনকে ডিভাইস রিসেট করতে বলুন।</p>') +
       '<p class="note">মেয়াদ শেষ হওয়ার আগে রিনিউ করলে নতুন দিনগুলো আগের মেয়াদের শেষ থেকে যোগ হবে।</p>';
   }
   function openAccount() {
@@ -2515,8 +2544,12 @@
     state.tendersLoading = true;
     return Cloud.listTenders().then(function (rows) {
       state.tendersLoading = false;
-      var list = (rows || []).map(mapTender);
+      var list = (rows || []).map(mapTender).filter(isLiveTender);
       var prevCount = state.tenders.length;
+      var prevIds = {};
+      if (silent && state.tendersLoaded) state.tenders.forEach(function (t) { prevIds[t.id] = 1; });
+      var newCount = 0;
+      if (silent && prevCount > 0) list.forEach(function (t) { if (!prevIds[t.id]) newCount++; });
       state.tenders = list.length ? list : demoFallback();
       state.tendersLoaded = true;
       state.shown = PAGE_SIZE;
@@ -2526,7 +2559,7 @@
       renderList();
       syncDemoBanner();
       checkAlerts();
-      if (silent && prevCount > 0 && list.length > prevCount) toast("🆕 নতুন টেন্ডার যোগ হয়েছে");
+      if (silent && prevCount > 0 && newCount > 0) toast("🆕 " + newCount + "টি নতুন টেন্ডার যোগ হয়েছে");
       return list;
     }).catch(function (err) {
       state.tendersLoading = false;
@@ -2544,10 +2577,31 @@
       if (!silent) toast(Cloud.errorMessage(err), "error");
     });
   }
+  /* Remove tenders whose closing time just passed, without waiting for network. */
+  function pruneExpiredTenders() {
+    if (!state.tendersLoaded || !state.tenders || !state.tenders.length) return;
+    var live = state.tenders.filter(isLiveTender);
+    if (live.length === state.tenders.length) return;
+    state.tenders = live;
+    renderStats();
+    buildPlaceIndex();
+    renderPlaceFilters();
+    renderList();
+    syncDemoBanner();
+  }
   function reloadTenders() {
     if (!state.user || !isActive() || state.view !== "tenders") return;
     if ($("#appShell").classList.contains("hidden")) return;
-    loadTenders(true);
+    pruneExpiredTenders();
+    Cloud.checkDevice().then(function (ok) {
+      if (!ok) { handleDeviceLoss({ message: "DEVICE_MISMATCH" }); return; }
+      loadTenders(true);
+    }).catch(function (err) {
+      if (handleAuthLoss(err)) return;
+      /* network hiccup while checking: keep showing tenders */
+      if (isDeviceError(err)) { handleDeviceLoss(err); return; }
+      loadTenders(true);
+    });
   }
 
   /* ---------- events ---------- */
@@ -2938,9 +2992,10 @@
     });
 
     document.addEventListener("visibilitychange", function () {
-      if (!document.hidden) reloadTenders();
+      if (!document.hidden) { pruneExpiredTenders(); reloadTenders(); }
     });
     setInterval(function () { if (!document.hidden) reloadTenders(); }, 5 * 60 * 1000);
+    setInterval(function () { if (!document.hidden) pruneExpiredTenders(); }, 60 * 1000);
   }
 
   function registerSw() {
@@ -2981,6 +3036,7 @@
         return Cloud.getMe().then(function (data) {
           onMe(data);
         }).catch(function (err) {
+          if (handleDeviceLoss(err)) return;
           if (isAuthError(err)) { try { Cloud.signOut(); } catch (e) {} }
           state.user = null;
           route();
