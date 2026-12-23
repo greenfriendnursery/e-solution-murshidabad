@@ -471,7 +471,7 @@
       return new Date(b.created_at || 0) - new Date(a.created_at || 0);
     });
     el.innerHTML = "<table><thead><tr>" +
-      "<th>কাস্টমার</th><th>যোগাযোগ</th><th>স্ট্যাটাস</th><th>প্ল্যান ও মেয়াদ</th><th>নোট</th><th>সাবস্ক্রিপশন অ্যাকশন</th>" +
+      "<th>কাস্টমার</th><th>যোগাযোগ</th><th>ডিভাইস</th><th>স্ট্যাটাস</th><th>প্ল্যান ও মেয়াদ</th><th>নোট</th><th>সাবস্ক্রিপশন অ্যাকশন</th>" +
       "</tr></thead><tbody>" +
       rows.map(function (c) {
         var eff = effectiveStatus(c);
@@ -483,6 +483,15 @@
             '<span class="cell-sub">যোগদান: ' + esc(fmtDate(c.created_at)) + "</span>" +
           "</td>" +
           "<td>" + esc(c.phone || "—") + '<span class="cell-sub">' + esc(c.email || "") + "</span></td>" +
+          "<td>" +
+            (c.device_id
+              ? '<span class="status-badge status-active">🔒 বাঁধা</span>' +
+                (c.device_label ? '<span class="cell-sub">' + esc(c.device_label) + "</span>" : "") +
+                (c.device_bound_at ? '<span class="cell-sub">বাঁধা: ' + esc(fmtDate(c.device_bound_at)) + "</span>" : "") +
+                '<button type="button" class="btn sm" data-device-reset="' + esc(c.id) + '">ডিভাইস রিসেট</button>'
+              : '<span class="muted-text">বাঁধা নেই</span>' +
+                (c.device_reset_at ? '<span class="cell-sub">রিসেট: ' + esc(fmtDate(c.device_reset_at)) + "</span>" : "")) +
+          "</td>" +
           '<td><span class="status-badge status-' + esc(eff) + '">' + esc(subStatusBn(eff)) + "</span>" +
             (c.role === "admin" ? '<span class="cell-sub">অ্যাডমিন</span>' : "") + "</td>" +
           "<td>" + esc(plan ? (plan.name_bn || plan.name) : "—") +
@@ -509,6 +518,22 @@
     setBusy(btn, true, "অপেক্ষা করুন…");
     Cloud.adminSetSubscription(uid, action, planId ? Number(planId) : null, days ? Number(days) : null, note).then(function (res) {
       toast((res && res.message) || "সেভ হয়েছে ✅", "success");
+      return loadAll();
+    }).catch(function (err) {
+      if (handleErr(err)) return;
+      toast(Cloud.errorMessage(err), "error");
+      setBusy(btn, false);
+    });
+  }
+
+  function triggerDeviceReset(btn) {
+    var uid = btn.getAttribute("data-device-reset");
+    var c = customerById(uid);
+    var name = c ? (c.name || c.email || "এই কাস্টমার") : "এই কাস্টমার";
+    if (!window.confirm('"' + name + '" এর বাঁধা ডিভাইস রিসেট করবেন? এরপর ওই আইডি নতুন মোবাইলে লগইন করতে পারবে।')) return;
+    setBusy(btn, true, "রিসেট হচ্ছে…");
+    Cloud.adminResetDevice(uid).then(function (res) {
+      toast((res && res.message) || "ডিভাইস রিসেট হয়েছে ✅", "success");
       return loadAll();
     }).catch(function (err) {
       if (handleErr(err)) return;
@@ -766,6 +791,9 @@
 
       var docShot = e.target.closest("[data-doc-shot]");
       if (docShot) { openDocModal(docShot.getAttribute("data-doc-shot")); return; }
+
+      var devReset = e.target.closest("[data-device-reset]");
+      if (devReset) { triggerDeviceReset(devReset); return; }
 
       var sub = e.target.closest("[data-sub-action]");
       if (sub) { triggerSubAction(sub); return; }
