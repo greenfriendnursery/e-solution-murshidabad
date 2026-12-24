@@ -1252,6 +1252,7 @@
         '<button type="button" class="btn primary" data-account-docs="1">📁 বিডার ফাইল / ওয়ার্ক অর্ডার আপলোড</button>' +
         '<button type="button" class="btn" data-account-upload="1">📎 পেমেন্ট স্ক্রিনশট আপলোড</button>' +
         '<button type="button" class="btn" data-account-renew="1">💳 প্ল্যান রিনিউ / পেমেন্ট</button>' +
+        '<button type="button" class="btn" data-account-password="1">🔑 পাসওয়ার্ড বদলান</button>' +
         '<button type="button" class="btn" data-account-refresh="1">🔄 স্ট্যাটাস রিফ্রেশ</button>' +
         '<button type="button" class="btn" data-policy="faq">❓ সহায়তা / FAQ</button>' +
         waSupportBtnHTML("WhatsApp সাপোর্ট") +
@@ -1268,6 +1269,131 @@
     $("#sheet").innerHTML = accountHTML();
     $("#mTitle").setAttribute("aria-label", "আমার অ্যাকাউন্ট");
     openModal();
+  }
+
+  /* ---------- password change / forgot / recovery ---------- */
+  function openChangePassword() {
+    var email = (state.user && state.user.email) || "";
+    $("#sheet").innerHTML = '' +
+      '<div class="sheet-head">' +
+        '<div><h2 id="mTitle">🔑 পাসওয়ার্ড বদলান</h2>' +
+          '<p class="sheet-sub">' + esc(email) + ' — নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের দিন।</p></div>' +
+        '<button class="close" type="button" data-close aria-label="বন্ধ">✕</button>' +
+      "</div>" +
+      '<form id="changePasswordForm" class="stack-form">' +
+        '<label>বর্তমান পাসওয়ার্ড *<input type="password" name="current_password" required autocomplete="current-password" placeholder="আগের পাসওয়ার্ড"></label>' +
+        '<label>নতুন পাসওয়ার্ড *<input type="password" name="new_password" required minlength="6" maxlength="72" autocomplete="new-password" placeholder="নতুন পাসওয়ার্ড"></label>' +
+        '<label>নতুন পাসওয়ার্ড আবার লিখুন *<input type="password" name="confirm_password" required minlength="6" maxlength="72" autocomplete="new-password" placeholder="আবার লিখুন"></label>' +
+        '<div class="detail-actions">' +
+          '<button type="submit" class="btn primary">💾 পাসওয়ার্ড বদলান</button>' +
+          '<button type="button" class="btn" data-close>বাতিল</button>' +
+        "</div>" +
+      "</form>";
+    openModal();
+  }
+  function submitChangePassword(form) {
+    if (!state.user) return;
+    var fd = new FormData(form);
+    var cur = String(fd.get("current_password") || "");
+    var np = String(fd.get("new_password") || "");
+    var cp = String(fd.get("confirm_password") || "");
+    if (!cur) { toast("বর্তমান পাসওয়ার্ড দিন।", "error"); return; }
+    if (np.length < 6) { toast("নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।", "error"); return; }
+    if (np.length > 72) { toast("পাসওয়ার্ড ৭২ অক্ষরের মধ্যে হতে হবে।", "error"); return; }
+    if (np !== cp) { toast("দুটি নতুন পাসওয়ার্ড মিলছে না।", "error"); return; }
+    if (np === cur) { toast("নতুন পাসওয়ার্ড আগেরটির থেকে আলাদা দিন।", "error"); return; }
+    var btn = form.querySelector('button[type="submit"]');
+    setBusy(btn, true, "বদলানো হচ্ছে…");
+    Cloud.verifyPassword(state.user.email, cur).then(function () {
+      return Cloud.updatePassword(np);
+    }).then(function () {
+      closeModal();
+      toast("পাসওয়ার্ড বদলানো হয়েছে ✅ পরের বার নতুন পাসওয়ার্ড দিয়ে লগইন করবেন।", "success");
+    }).catch(function (err) {
+      if (handleAuthLoss(err)) return;
+      toast(Cloud.errorMessage(err), "error");
+      setBusy(btn, false);
+    });
+  }
+  function openForgotPassword(prefill) {
+    $("#sheet").innerHTML = '' +
+      '<div class="sheet-head">' +
+        '<div><h2 id="mTitle">🔐 পাসওয়ার্ড ভুলে গেছেন?</h2>' +
+          '<p class="sheet-sub">আপনার ইমেইলে একটি রিসেট লিংক পাঠানো হবে — লিংক খুলে নতুন পাসওয়ার্ড বসাতে পারবেন।</p></div>' +
+        '<button class="close" type="button" data-close aria-label="বন্ধ">✕</button>' +
+      "</div>" +
+      '<form id="forgotPasswordForm" class="stack-form">' +
+        '<label>ইমেইল আইডি *<input type="email" name="email" required autocomplete="email" value="' + esc(prefill || "") + '" placeholder="যে ইমেইলে অ্যাকাউন্ট খুলেছেন"></label>' +
+        '<div class="detail-actions">' +
+          '<button type="submit" class="btn primary">📧 রিসেট লিংক পাঠান</button>' +
+          '<button type="button" class="btn" data-close>বাতিল</button>' +
+        "</div>" +
+      "</form>" +
+      '<p class="note">ইমেইল না এলে Spam / Promotion ফোল্ডার দেখুন। তবু না এলে অ্যাডমিনকে বলুন — অ্যাডমিন প্যানেল থেকে পাসওয়ার্ড রিসেট করে দেওয়া যাবে।</p>';
+    openModal();
+    var inp = $("#forgotPasswordForm input[name=email]");
+    if (inp) { try { inp.focus(); if (prefill) inp.select(); } catch (e) {} }
+  }
+  function submitForgotPassword(form) {
+    var email = String((new FormData(form)).get("email") || "").trim();
+    if (!email || !/^\S+@\S+\.\S+$/.test(email)) { toast("সঠিক ইমেইল আইডি লিখুন।", "error"); return; }
+    var btn = form.querySelector('button[type="submit"]');
+    setBusy(btn, true, "পাঠানো হচ্ছে…");
+    Cloud.requestPasswordReset(email, APP_URL).then(function () {
+      closeModal();
+      var em = $("#loginForm") ? $("#loginForm").querySelector('input[name="email"]') : null;
+      if (em) em.value = email;
+      toast("রিসেট লিংক পাঠানো হয়েছে ✅ ইমেইল (ও Spam ফোল্ডার) দেখুন, লিংক খুলে নতুন পাসওয়ার্ড দিন।", "success");
+    }).catch(function (err) {
+      toast(Cloud.errorMessage(err), "error");
+      setBusy(btn, false);
+    });
+  }
+  function openResetPasswordModal() {
+    state.pendingRecovery = true;
+    $("#sheet").innerHTML = '' +
+      '<div class="sheet-head">' +
+        '<div><h2 id="mTitle">🔐 নতুন পাসওয়ার্ড বসান</h2>' +
+          '<p class="sheet-sub">ইমেইলের লিংকটি যাচাই হয়েছে। এখন আপনার নতুন পাসওয়ার্ড লিখুন।</p></div>' +
+      "</div>" +
+      '<form id="resetPasswordForm" class="stack-form">' +
+        '<label>নতুন পাসওয়ার্ড *<input type="password" name="new_password" required minlength="6" maxlength="72" autocomplete="new-password" placeholder="কমপক্ষে ৬ অক্ষর"></label>' +
+        '<label>নতুন পাসওয়ার্ড আবার লিখুন *<input type="password" name="confirm_password" required minlength="6" maxlength="72" autocomplete="new-password" placeholder="আবার লিখুন"></label>' +
+        '<div class="detail-actions">' +
+          '<button type="submit" class="btn primary">💾 পাসওয়ার্ড সেভ করুন</button>' +
+        "</div>" +
+      "</form>";
+    openModal();
+    var inp = $("#resetPasswordForm input[name=new_password]");
+    if (inp) { try { inp.focus(); } catch (e) {} }
+  }
+  function submitResetPassword(form) {
+    var fd = new FormData(form);
+    var np = String(fd.get("new_password") || "");
+    var cp = String(fd.get("confirm_password") || "");
+    if (np.length < 6) { toast("পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।", "error"); return; }
+    if (np.length > 72) { toast("পাসওয়ার্ড ৭২ অক্ষরের মধ্যে হতে হবে।", "error"); return; }
+    if (np !== cp) { toast("দুটি পাসওয়ার্ড মিলছে না।", "error"); return; }
+    var btn = form.querySelector('button[type="submit"]');
+    setBusy(btn, true, "সেভ হচ্ছে…");
+    var email = "";
+    Cloud.updatePassword(np).then(function (data) {
+      email = (data && data.user && data.user.email) || "";
+      return Cloud.revokeSession();
+    }).then(function () {
+      state.pendingRecovery = false;
+      state.user = null;
+      closeModal();
+      route();
+      if (email && $("#loginForm")) {
+        var em = $("#loginForm").querySelector('input[name="email"]');
+        if (em) em.value = email;
+      }
+      toast("পাসওয়ার্ড বদলানো হয়েছে ✅ এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন।", "success");
+    }).catch(function (err) {
+      toast(Cloud.errorMessage(err) || "লিংকটির মেয়াদ শেষ — আবার পাসওয়ার্ড ভুলে গেছেন? চাপুন।", "error");
+      setBusy(btn, false);
+    });
   }
 
   /* ---------- customer document vault (bidder file / work order) ---------- */
@@ -3196,6 +3322,13 @@
         else refreshStatus(true);
       });
     }
+    var forgotBtn = $("#forgotPasswordBtn");
+    if (forgotBtn) {
+      forgotBtn.addEventListener("click", function () {
+        var em = $("#loginForm") ? $("#loginForm").querySelector('input[name="email"]') : null;
+        openForgotPassword(em ? em.value.trim() : "");
+      });
+    }
 
     $("#logoutBtn").addEventListener("click", function () {
       Cloud.signOut().then(function () {
@@ -3368,16 +3501,36 @@
     });
 
     $("#modal").addEventListener("submit", function (e) {
-      if (e.target && e.target.id === "saveSearchForm") {
+      if (!e.target) return;
+      if (e.target.id === "saveSearchForm") {
         e.preventDefault();
         saveSearchFromForm(e.target);
+      } else if (e.target.id === "changePasswordForm") {
+        e.preventDefault();
+        submitChangePassword(e.target);
+      } else if (e.target.id === "forgotPasswordForm") {
+        e.preventDefault();
+        submitForgotPassword(e.target);
+      } else if (e.target.id === "resetPasswordForm") {
+        e.preventDefault();
+        submitResetPassword(e.target);
       }
     });
 
     $("#modal").addEventListener("click", function (e) {
-      if (e.target === $("#modal")) { closeModal(); return; }
+      if (e.target === $("#modal")) {
+        if (state.pendingRecovery) { toast("পাসওয়ার্ড সেভ না করে বন্ধ করা যাবে না — নতুন পাসওয়ার্ড বসান।", "error"); return; }
+        closeModal();
+        return;
+      }
       var close = e.target.closest("[data-close]");
-      if (close) { closeModal(); return; }
+      if (close) {
+        if (state.pendingRecovery) { toast("পাসওয়ার্ড সেভ না করে বন্ধ করা যাবে না — নতুন পাসওয়ার্ড বসান।", "error"); return; }
+        closeModal();
+        return;
+      }
+      var accountPw = e.target.closest("[data-account-password]");
+      if (accountPw) { openChangePassword(); return; }
       var copyApp = e.target.closest("[data-copy-app-link]");
       if (copyApp) { copyPlainText(APP_INSTALL_URL).then(copyAppLinkResult); return; }
       var shareNative = e.target.closest("[data-share-native]");
@@ -3436,7 +3589,10 @@
     });
 
     document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") closeModal();
+      if (e.key === "Escape") {
+        if (state.pendingRecovery) { toast("পাসওয়ার্ড সেভ না করে বন্ধ করা যাবে না — নতুন পাসওয়ার্ড বসান।", "error"); return; }
+        closeModal();
+      }
     });
 
     var closeDemo = $("#closeDemo");
@@ -3522,27 +3678,39 @@
       route();
       return;
     }
-    Cloud.getBootstrap().then(function (b) {
-      state.bootstrap = b;
-      state.allPlans = b.allPlans || b.plans || [];
-      state.settings = b.settings || {};
-      renderPublicPlans();
-      syncSupportLinks();
-    }).catch(function () {
-      renderPublicPlans();
-    }).then(function () {
-      if (Cloud.hasSession()) {
-        return Cloud.getMe().then(function (data) {
-          onMe(data);
-        }).catch(function (err) {
-          if (handleDeviceLoss(err)) return;
-          if (isAuthError(err)) { try { Cloud.signOut(); } catch (e) {} }
+    Cloud.consumeAuthLink().then(function (link) {
+      link = link || {};
+      if (link.error) {
+        toast("লিংকটির মেয়াদ শেষ বা লিংকটি ভুল — আবার “পাসওয়ার্ড ভুলে গেছেন?” চেষ্টা করুন।", "error");
+      }
+      return Cloud.getBootstrap().then(function (b) {
+        state.bootstrap = b;
+        state.allPlans = b.allPlans || b.plans || [];
+        state.settings = b.settings || {};
+        renderPublicPlans();
+        syncSupportLinks();
+      }).catch(function () {
+        renderPublicPlans();
+      }).then(function () {
+        if (link.recovery) {
           state.user = null;
           route();
-        });
-      }
-      state.user = null;
-      route();
+          openResetPasswordModal();
+          return;
+        }
+        if (Cloud.hasSession()) {
+          return Cloud.getMe().then(function (data) {
+            onMe(data);
+          }).catch(function (err) {
+            if (handleDeviceLoss(err)) return;
+            if (isAuthError(err)) { try { Cloud.signOut(); } catch (e) {} }
+            state.user = null;
+            route();
+          });
+        }
+        state.user = null;
+        route();
+      });
     });
   }
 
