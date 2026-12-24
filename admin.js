@@ -521,6 +521,7 @@
               '<button type="button" class="btn sm danger" data-sub-action="suspend" data-uid="' + esc(c.id) + '">স্থগিত</button>' +
               '<button type="button" class="btn sm" data-sub-action="pending" data-uid="' + esc(c.id) + '">পেন্ডিং</button>' +
               '<button type="button" class="btn sm" data-sub-action="note" data-uid="' + esc(c.id) + '">নোট</button>' +
+              '<button type="button" class="btn sm" data-password-reset="' + esc(c.id) + '">🔑 পাসওয়ার্ড রিসেট</button>' +
             "</div>" +
           "</td>" +
         "</tr>";
@@ -549,6 +550,97 @@
     Cloud.adminResetDevice(uid).then(function (res) {
       toast((res && res.message) || "ডিভাইস রিসেট হয়েছে ✅", "success");
       return loadAll();
+    }).catch(function (err) {
+      if (handleErr(err)) return;
+      toast(Cloud.errorMessage(err), "error");
+      setBusy(btn, false);
+    });
+  }
+
+  /* ---------- password reset (customer) + admin own password ---------- */
+  function genTempPassword() {
+    var letters = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz";
+    var digits = "23456789";
+    var out = "Esol@";
+    var arr = null;
+    try { arr = new Uint32Array(6); if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(arr); } catch (e) {}
+    for (var i = 0; i < 6; i++) {
+      var r = arr ? arr[i] : Math.floor(Math.random() * 4294967296);
+      out += i < 4 ? letters.charAt(r % letters.length) : digits.charAt(r % digits.length);
+    }
+    return out;
+  }
+  function openPasswordResetModal(uid) {
+    var c = customerById(uid);
+    if (!c) return;
+    state.passwordReset = { uid: uid };
+    $("#adminSheet").innerHTML = '' +
+      '<div class="sheet-head"><h2 id="adminModalTitle">🔑 পাসওয়ার্ড রিসেট</h2>' +
+        '<button type="button" class="close" data-close aria-label="বন্ধ">✕</button></div>' +
+      '<p class="muted-text" style="margin:0 0 8px">কাস্টমার: <b>' + esc(c.name || "—") + "</b> · " + esc(c.email || "") + "</p>" +
+      '<form id="adminResetPwForm" class="stack-form">' +
+        '<label>নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) *' +
+          '<div class="pw-gen-row"><input id="adminNewPw" type="text" name="new_password" required minlength="6" maxlength="72" value="' + esc(genTempPassword()) + '" autocomplete="off"></div>' +
+        "</label>" +
+        '<div class="pw-gen-row"><button type="button" class="btn sm" data-gen-pw="1">🎲 নতুন পাসওয়ার্ড তৈরি করুন</button></div>' +
+        '<p class="muted-text" style="margin:0">রিসেট করলে কাস্টমারের পুরোনো লগইন সেশন বন্ধ হয়ে যাবে — নতুন পাসওয়ার্ড দিয়ে আবার লগইন করতে হবে। এই পাসওয়ার্ড কাস্টমারকে জানাতে ভুলবেন না।</p>' +
+        '<div class="action-group">' +
+          '<button type="submit" class="btn primary">🔑 পাসওয়ার্ড রিসেট করুন</button>' +
+          '<button type="button" class="btn" data-close>বাতিল</button>' +
+        "</div>" +
+      "</form>";
+    openModal();
+    var inp = $("#adminNewPw");
+    if (inp) { try { inp.focus(); inp.select(); } catch (e) {} }
+  }
+  function submitAdminResetPassword(form) {
+    if (!state.passwordReset) return;
+    var uid = state.passwordReset.uid;
+    var pw = String((new FormData(form)).get("new_password") || "");
+    if (pw.length < 6) { toast("পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।", "error"); return; }
+    if (pw.length > 72) { toast("পাসওয়ার্ড ৭২ অক্ষরের মধ্যে হতে হবে।", "error"); return; }
+    var btn = form.querySelector('button[type="submit"]');
+    setBusy(btn, true, "রিসেট হচ্ছে…");
+    Cloud.adminSetPassword(uid, pw).then(function (res) {
+      var c = customerById(uid);
+      state.passwordReset = null;
+      $("#adminSheet").innerHTML = '' +
+        '<div class="sheet-head"><h2 id="adminModalTitle">✅ পাসওয়ার্ড রিসেট হয়েছে</h2>' +
+          '<button type="button" class="close" data-close aria-label="বন্ধ">✕</button></div>' +
+        '<div class="pw-result-box"><small>নতুন পাসওয়ার্ড — কাস্টমারকে জানান</small><code id="resetPwOut">' + esc(pw) + "</code></div>" +
+        '<p class="muted-text" style="margin:0 0 6px">কাস্টমার: <b>' + esc(c ? (c.name || "—") : "—") + "</b> · " + esc(c ? (c.email || "") : "") + "</p>" +
+        '<p class="muted-text" style="margin:0 0 10px">পুরোনো লগইন সেশন বন্ধ হয়েছে। কাস্টমারকে নতুন পাসওয়ার্ড দিয়ে লগইন করতে বলুন।</p>' +
+        '<div class="action-group">' +
+          '<button type="button" class="btn primary" data-copy-pw="1">📋 পাসওয়ার্ড কপি করুন</button>' +
+          '<button type="button" class="btn" data-close>ঠিক আছে</button>' +
+        "</div>";
+      toast((res && res.message) || "পাসওয়ার্ড রিসেট হয়েছে ✅", "success");
+      loadAll();
+    }).catch(function (err) {
+      if (handleErr(err)) return;
+      toast(Cloud.errorMessage(err), "error");
+      setBusy(btn, false);
+    });
+  }
+  function submitAdminOwnPassword(form) {
+    var fd = new FormData(form);
+    var cur = String(fd.get("current_password") || "");
+    var np = String(fd.get("new_password") || "");
+    var cp = String(fd.get("confirm_password") || "");
+    if (!cur) { toast("বর্তমান পাসওয়ার্ড দিন।", "error"); return; }
+    if (np.length < 6) { toast("নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।", "error"); return; }
+    if (np.length > 72) { toast("পাসওয়ার্ড ৭২ অক্ষরের মধ্যে হতে হবে।", "error"); return; }
+    if (np !== cp) { toast("দুটি নতুন পাসওয়ার্ড মিলছে না।", "error"); return; }
+    if (np === cur) { toast("নতুন পাসওয়ার্ড আগেরটির থেকে আলাদা দিন।", "error"); return; }
+    if (!state.me || !state.me.email) { toast("অ্যাডমিন ইমেইল পাওয়া যায়নি।", "error"); return; }
+    var btn = form.querySelector('button[type="submit"]');
+    setBusy(btn, true, "বদলানো হচ্ছে…");
+    Cloud.signIn(String(state.me.email), cur).then(function () {
+      return Cloud.updatePassword(np);
+    }).then(function () {
+      form.reset();
+      setBusy(btn, false);
+      toast("অ্যাডমিন পাসওয়ার্ড বদলানো হয়েছে ✅ পরের বার নতুন পাসওয়ার্ড দিয়ে লগইন করবেন।", "success");
     }).catch(function (err) {
       if (handleErr(err)) return;
       toast(Cloud.errorMessage(err), "error");
@@ -827,6 +919,26 @@
       var devReset = e.target.closest("[data-device-reset]");
       if (devReset) { triggerDeviceReset(devReset); return; }
 
+      var pwReset = e.target.closest("[data-password-reset]");
+      if (pwReset) { openPasswordResetModal(pwReset.getAttribute("data-password-reset")); return; }
+
+      var genPw = e.target.closest("[data-gen-pw]");
+      if (genPw) {
+        var inp = $("#adminNewPw");
+        if (inp) { inp.value = genTempPassword(); inp.focus(); inp.select(); }
+        return;
+      }
+      var copyPw = e.target.closest("[data-copy-pw]");
+      if (copyPw) {
+        var out = $("#resetPwOut");
+        var pwText = out ? out.textContent : "";
+        if (!pwText) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(pwText).then(function () { toast("পাসওয়ার্ড কপি হয়েছে ✅", "success"); }, function () { toast("পাসওয়ার্ড: " + pwText); });
+        } else { toast("পাসওয়ার্ড: " + pwText); }
+        return;
+      }
+
       var sub = e.target.closest("[data-sub-action]");
       if (sub) { triggerSubAction(sub); return; }
 
@@ -851,8 +963,37 @@
     $("#tabSettings").addEventListener("submit", function (e) {
       var form = e.target;
       if (form.id === "settingsForm") { e.preventDefault(); saveSettings(form); return; }
-      if (form.hasAttribute("data-plan-form")) { e.preventDefault(); savePlan(form); }
+      if (form.hasAttribute("data-plan-form")) { e.preventDefault(); savePlan(form); return; }
+      if (form.id === "adminPasswordForm") { e.preventDefault(); submitAdminOwnPassword(form); return; }
+      if (form.id === "adminResetPwForm") { e.preventDefault(); submitAdminResetPassword(form); return; }
     });
+    var adminModalEl = $("#adminModal");
+    if (adminModalEl) {
+      adminModalEl.addEventListener("submit", function (e) {
+        if (e.target && e.target.id === "adminResetPwForm") {
+          e.preventDefault();
+          submitAdminResetPassword(e.target);
+        }
+      });
+    }
+
+    var adminForgot = $("#adminForgotBtn");
+    if (adminForgot) {
+      adminForgot.addEventListener("click", function () {
+        var em = $("#loginForm") ? $("#loginForm").querySelector('input[name="email"]') : null;
+        var email = em ? String(em.value || "").trim() : "";
+        if (!email || !/^\S+@\S+\.\S+$/.test(email)) {
+          toast("আগে ইমেইল বক্সে অ্যাডমিন ইমেইল লিখুন।", "error");
+          if (em) { try { em.focus(); } catch (e) {} }
+          return;
+        }
+        Cloud.requestPasswordReset(email, "https://greenfriendnursery.in/").then(function () {
+          toast("রিসেট লিংক পাঠানো হয়েছে ✅ ইমেইল দেখুন; লিংক খুলে নতুন পাসওয়ার্ড বসিয়ে অ্যাডমিন প্যানেলে লগইন করুন।", "success");
+        }).catch(function (err) {
+          toast(Cloud.errorMessage(err), "error");
+        });
+      });
+    }
   }
 
   function init() {
