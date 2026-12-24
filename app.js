@@ -3214,6 +3214,7 @@
     if (deptSel) {
       deptSel.addEventListener("change", function (e) {
         state.dept = e.target.value || "all";
+        e.target.classList.toggle("on", state.dept !== "all");
         resetList();
       });
     }
