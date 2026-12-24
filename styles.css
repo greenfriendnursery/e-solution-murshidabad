@@ -816,3 +816,13 @@ td code{background:#fff4e8;color:#9a3412;padding:2px 6px;border-radius:6px;font-
 .detail-grid .box.scheme-box{background:#f0fdf4;border-color:#bbf7d0}
 .detail-grid .box.scheme-box small{color:#166534}
 .detail-grid .box.scheme-box b{display:block;font-size:14px;line-height:1.55;color:#14532d}
+
+/* ============ v40: password / security ============ */
+.auth-forgot-row{display:flex;justify-content:flex-end;margin:-2px 0 -2px}
+.auth-forgot-row .link-btn{font-size:12px}
+.pw-result-box{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:11px 12px;margin:4px 0 10px;font-size:13px;color:#14532d;line-height:1.6}
+.pw-result-box small{display:block;font-size:11px;font-weight:800;color:#166534;margin-bottom:3px}
+.pw-result-box code{display:inline-block;background:#fff;border:1px dashed #86efac;border-radius:8px;padding:5px 10px;font-size:15px;font-weight:900;letter-spacing:.5px;color:#14532d;word-break:break-all}
+.pw-gen-row{display:flex;gap:7px;align-items:center;margin-top:-2px}
+.pw-gen-row input{flex:1;min-width:0}
+.security-card{margin-top:14px}
