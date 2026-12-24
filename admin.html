@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=39">
+<link rel="stylesheet" href="styles.css?v=40">
 </head>
 <body>
 
@@ -36,6 +36,9 @@
     <form id="loginForm" class="stack-form">
       <label>ইমেইল<input type="email" name="email" required autocomplete="email" placeholder="admin@example.com"></label>
       <label>পাসওয়ার্ড<input type="password" name="password" required autocomplete="current-password" placeholder="পাসওয়ার্ড"></label>
+      <div class="auth-forgot-row">
+        <button type="button" class="link-btn" id="adminForgotBtn">পাসওয়ার্ড ভুলে গেছেন? রিসেট লিংক পাঠান</button>
+      </div>
       <button class="btn primary btn-full" type="submit">লগইন করুন</button>
     </form>
     <p class="muted-text" style="margin:12px 0 0">প্রথমবার অ্যাডমিন বানানোর নিয়ম README-র “Supabase সেটআপ” অংশে আছে।</p>
@@ -113,6 +116,19 @@
             <h3 style="margin:0 0 10px;font-size:15px">সাবস্ক্রিপশন প্ল্যান এডিট</h3>
             <div id="plansEditor" class="stack-form"></div>
           </div>
+
+          <div class="card-inset stack-form security-card" style="grid-column:1/-1">
+            <h3>🔑 নিজের অ্যাডমিন পাসওয়ার্ড বদলান</h3>
+            <p class="muted-text" style="margin:0">নিরাপত্তার জন্য মাঝে মাঝে পাসওয়ার্ড বদলান। নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের রাখুন এবং কারও সঙ্গে শেয়ার করবেন না।</p>
+            <form id="adminPasswordForm" class="stack-form">
+              <div class="grid-2">
+                <label>বর্তমান পাসওয়ার্ড *<input type="password" name="current_password" required autocomplete="current-password"></label>
+                <label>নতুন পাসওয়ার্ড *<input type="password" name="new_password" required minlength="6" maxlength="72" autocomplete="new-password"></label>
+              </div>
+              <label>নতুন পাসওয়ার্ড আবার লিখুন *<input type="password" name="confirm_password" required minlength="6" maxlength="72" autocomplete="new-password"></label>
+              <button type="submit" class="btn primary sm">🔑 পাসওয়ার্ড বদলান</button>
+            </form>
+          </div>
         </div>
       </div>
 
@@ -130,8 +146,8 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="supabase-config.js?v=39"></script>
-<script src="cloud.js?v=39"></script>
-<script src="admin.js?v=39"></script>
+<script src="supabase-config.js?v=40"></script>
+<script src="cloud.js?v=40"></script>
+<script src="admin.js?v=40"></script>
 </body>
 </html>
