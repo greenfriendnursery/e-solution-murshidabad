@@ -371,12 +371,15 @@
         all.push(row);
       }
     }
+    function page(off) {
+      return get("tenders?select=" + TENDER_COLS + "&order=id.asc&limit=" + PAGE + "&offset=" + off + filter);
+    }
     function batch(start) {
       rounds++;
       var jobs = [];
       for (var i = 0; i < BATCH; i++) {
         (function (off) {
-          jobs.push(get("tenders?select=" + TENDER_COLS + "&order=id.asc&limit=" + PAGE + "&offset=" + off + filter).then(function (rows) {
+          jobs.push(page(off).then(function (rows) {
             return { off: off, rows: rows || [] };
           }));
         })(start + i * PAGE);
@@ -392,7 +395,13 @@
         return batch(start + BATCH * PAGE);
       });
     }
-    return batch(0);
+    /* First page alone: incremental syncs usually fit in one small request. */
+    return page(0).then(function (first) {
+      var firstRows = first || [];
+      addRows(firstRows);
+      if (firstRows.length < PAGE) return all;
+      return batch(PAGE);
+    });
   }
   function listTenders() {
     return fetchTenderPages("");
