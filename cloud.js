@@ -265,6 +265,106 @@
   }
   function clearLocalSession() { clearSession(); }
 
+  /* ---------- password reset / recovery links ---------- */
+  function parseParamString(str) {
+    var out = {};
+    String(str || "").replace(/^[?#]/, "").split("&").forEach(function (pair) {
+      if (!pair) return;
+      var i = pair.indexOf("=");
+      var k = i === -1 ? pair : pair.slice(0, i);
+      var v = i === -1 ? "" : pair.slice(i + 1);
+      try { out[decodeURIComponent(k)] = decodeURIComponent(v.replace(/\+/g, " ")); } catch (e) {}
+    });
+    return out;
+  }
+  function cleanAuthUrl() {
+    try {
+      var u = new URL(location.href);
+      u.hash = "";
+      ["token_hash", "type", "error", "error_code", "error_description", "code"].forEach(function (k) {
+        u.searchParams.delete(k);
+      });
+      history.replaceState(null, "", u.pathname + u.search);
+    } catch (e) {}
+  }
+  /* Reads Supabase auth tokens from the URL after an email link click.
+     Returns a Promise<{recovery?:boolean, error?:string}>. */
+  function consumeAuthLink() {
+    var hashParams = parseParamString(location.hash || "");
+    var queryParams = parseParamString(location.search || "");
+    var p = Object.assign({}, queryParams, hashParams);
+    if (p.error_description || p.error) {
+      cleanAuthUrl();
+      return Promise.resolve({ error: p.error_description || p.error });
+    }
+    if (p.access_token && p.refresh_token) {
+      saveSession({
+        access_token: p.access_token,
+        refresh_token: p.refresh_token,
+        expires_in: Number(p.expires_in) || 3600,
+        user: null
+      });
+      cleanAuthUrl();
+      return Promise.resolve({ recovery: p.type === "recovery" });
+    }
+    if (p.token_hash && p.type) {
+      cleanAuthUrl();
+      return fetch(apiUrl("/auth/v1/verify"), {
+        method: "POST",
+        headers: Object.assign({ "Content-Type": "application/json" }, baseHeaders()),
+        body: JSON.stringify({ token_hash: p.token_hash, type: p.type })
+      }).then(function (res) {
+        return readJson(res).then(function (data) {
+          if (!res.ok || !data.access_token) return { error: rawMessage(data) || "verify_failed" };
+          saveSession(data);
+          return { recovery: p.type === "recovery" };
+        });
+      }).catch(function (err) { return { error: String((err && err.message) || "verify_failed") }; });
+    }
+    return Promise.resolve({});
+  }
+  function revokeSession() {
+    var s = loadSession();
+    clearSession();
+    if (!s || !s.access_token) return Promise.resolve();
+    return fetch(apiUrl("/auth/v1/logout"), {
+      method: "POST",
+      headers: baseHeaders(s.access_token)
+    }).catch(function () {});
+  }
+  function updatePassword(password) {
+    return authedFetch("/auth/v1/user", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ password: password })
+    }).then(readJson);
+  }
+  function requestPasswordReset(email, redirectTo) {
+    var url = apiUrl("/auth/v1/recover") + (redirectTo ? "?redirect_to=" + encodeURIComponent(redirectTo) : "");
+    return fetch(url, {
+      method: "POST",
+      headers: Object.assign({ "Content-Type": "application/json" }, baseHeaders()),
+      body: JSON.stringify({ email: email })
+    }).then(function (res) {
+      return readJson(res).then(function (body) {
+        if (!res.ok) throw CloudError(rawMessage(body) || "cloud_error", body);
+        return { ok: true };
+      });
+    });
+  }
+  function verifyPassword(email, password) {
+    return fetch(apiUrl("/auth/v1/token?grant_type=password"), {
+      method: "POST",
+      headers: Object.assign({ "Content-Type": "application/json" }, baseHeaders()),
+      body: JSON.stringify({ email: email, password: password })
+    }).then(function (res) {
+      return readJson(res).then(function (data) {
+        if (!res.ok || !data.access_token) throw CloudError(rawMessage(data) || "Invalid login credentials", data);
+        return true;
+      });
+    });
+  }
+
   /* ---------- profile / session info ---------- */
   function effectiveStatus(profile) {
     if (!profile) return "pending";
@@ -687,6 +787,9 @@
   function adminResetDevice(userId) {
     return rpc("admin_reset_device", { p_user_id: userId });
   }
+  function adminSetPassword(userId, password) {
+    return rpc("admin_set_password", { p_user_id: userId, p_password: password });
+  }
 
   /* ---------- friendly errors ---------- */
   function errorMessage(err) {
@@ -713,6 +816,8 @@
       BAD_DECISION: "ভুল সিদ্ধান্ত।",
       CUSTOMER_NOT_FOUND: "কাস্টমার পাওয়া যায়নি।",
       PLAN_REQUIRED: "আগে একটি প্ল্যান বাছুন।",
+      PASSWORD_TOO_SHORT: "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।",
+      PASSWORD_TOO_LONG: "পাসওয়ার্ড ৭২ অক্ষরের মধ্যে হতে হবে।",
       "Invalid login credentials": "ইমেইল বা পাসওয়ার্ড ভুল।",
       "User already registered": "এই ইমেইল আগে থেকেই নিবন্ধিত। লগইন করুন।",
       "Email not confirmed": "ইমেইল যাচাই করুন, তারপর লগইন করুন।",
@@ -741,6 +846,12 @@
     signIn: signIn,
     signOut: signOut,
     clearLocalSession: clearLocalSession,
+    consumeAuthLink: consumeAuthLink,
+    revokeSession: revokeSession,
+    updatePassword: updatePassword,
+    requestPasswordReset: requestPasswordReset,
+    verifyPassword: verifyPassword,
+    adminSetPassword: adminSetPassword,
     deviceId: deviceId,
     deviceLabel: deviceLabel,
     checkDevice: checkDevice,
