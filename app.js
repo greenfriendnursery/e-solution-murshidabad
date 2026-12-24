@@ -18,6 +18,8 @@
   var idbName = "es_tenders_cache_v1";
   var idbPromise = null;
   var syncMeta = null;
+  var lastAlertMsg = "";
+  var lastAlertAt = 0;
   var OVERLAP_MS = 5 * 60 * 1000;
   var FULL_SYNC_MS = 60 * 60 * 1000;
   var PAGE_SIZE = 60;
@@ -1812,7 +1814,7 @@
       var last = Number(alerts.lastCheck) || 0;
       if (!last) {
         if (alerts.enabled) { alerts.lastCheck = now; writeJSON(STORE_ALERTS, alerts); }
-        return;
+        return "";
       }
       (state.tenders || []).forEach(function (t) {
         var ts = Date.parse(t.publishDate || "");
@@ -1837,13 +1839,17 @@
       }
     });
 
-    if (opts.announce && searchGroups.length) {
+    var announceMsg = "";
+    if (opts.announce) {
       if (searchGroups.length === 1) {
-        toast('🔔 "' + searchGroups[0].search.name + '" সার্চে ' + searchGroups[0].items.length + "টি নতুন টেন্ডার এসেছে");
-      } else {
+        announceMsg = '🔔 "' + searchGroups[0].search.name + '" সার্চে ' + searchGroups[0].items.length + "টি নতুন টেন্ডার এসেছে";
+      } else if (searchGroups.length > 1) {
         var totalMatched = searchGroups.reduce(function (n, g) { return n + g.items.length; }, 0);
-        toast("🔔 সেভ করা সার্চে " + totalMatched + "টি নতুন টেন্ডার এসেছে (" + searchGroups.length + "টি সার্চ)");
+        announceMsg = "🔔 সেভ করা সার্চে " + totalMatched + "টি নতুন টেন্ডার এসেছে (" + searchGroups.length + "টি সার্চ)";
+      } else if (fresh.length) {
+        announceMsg = "🆕 " + fresh.length + "টি নতুন টেন্ডার যোগ হয়েছে";
       }
+      if (announceMsg) toast(announceMsg);
     }
 
     if (supported) {
@@ -1858,7 +1864,7 @@
         notifyUser("🆕 " + scopeLabel() + " — " + areaItems.length + "টি নতুন টেন্ডার", areaTitles.slice(0, 220));
       }
     }
-    if (!supported) return;
+    if (!supported) return announceMsg;
 
     var notified = alerts.deadlineNotified || {};
     saved.forEach(function (id) {
@@ -1875,6 +1881,7 @@
     alerts.deadlineNotified = notified;
     alerts.lastCheck = now;
     writeJSON(STORE_ALERTS, alerts);
+    return announceMsg;
   }
 
   /* ---------- render: stats / filters / list ---------- */
@@ -2997,8 +3004,9 @@
         state.tendersLoaded = true;
         renderTenderData();
         var announce = hadPrev && newList.length > 0;
-        if (announce) toast("🆕 " + newList.length + "টি নতুন টেন্ডার যোগ হয়েছে");
-        checkAlerts(hadPrev ? newList : null, { announce: announce });
+        var alertMsg = checkAlerts(hadPrev ? newList : null, { announce: announce }) || "";
+        lastAlertMsg = announce ? alertMsg : "";
+        lastAlertAt = Date.now();
         return list;
       });
     }).catch(function (err) {
@@ -3321,7 +3329,12 @@
           toast("🔄 টেন্ডার তালিকা রিফ্রেশ হচ্ছে…");
           loadTenders(true).then(function () {
             renderDashboard();
-            if (state.tendersLoaded) toast("✅ রিফ্রেশ সম্পন্ন — " + fmtNum((state.tenders || []).length) + "টি টেন্ডার আপডেট হয়েছে");
+            if (!state.tendersLoaded) return;
+            if (lastAlertMsg && (Date.now() - lastAlertAt) < 4000) {
+              toast(lastAlertMsg + " · ✅ মোট " + fmtNum((state.tenders || []).length) + "টি টেন্ডার");
+            } else {
+              toast("✅ রিফ্রেশ সম্পন্ন — " + fmtNum((state.tenders || []).length) + "টি টেন্ডার আপডেট হয়েছে");
+            }
           });
         }
       });
