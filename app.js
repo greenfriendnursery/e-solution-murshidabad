@@ -13,7 +13,13 @@
   var STORE_ALERTS = "es_alerts_v1";
   var STORE_INSTALL_HIDE = "es_install_hide_v1";
   var STORE_AREA = "es_my_area_v1";
+  var STORE_SEARCHES = "es_saved_searches_v1";
   var savedAreaMeta = {};
+  var idbName = "es_tenders_cache_v1";
+  var idbPromise = null;
+  var syncMeta = null;
+  var OVERLAP_MS = 5 * 60 * 1000;
+  var FULL_SYNC_MS = 60 * 60 * 1000;
   var PAGE_SIZE = 60;
   var APP_URL = "https://greenfriendnursery.in/";
   var APP_INSTALL_URL = APP_URL + "?install=1";
@@ -38,11 +44,18 @@
     shown: PAGE_SIZE,
     dashAllDistricts: false,
     samples: [],
-    q: "", district: "all", block: "all", panchayat: "all", municipality: "all", sort: "closing", savedOnly: false
+    q: "", district: "all", block: "all", panchayat: "all", municipality: "all", sort: "closing", savedOnly: false,
+    dept: "all", minValue: "", maxValue: ""
   };
 
   var saved = readJSON(STORE_SAVED, []);
   if (!Array.isArray(saved)) saved = [];
+
+  var savedSearches = readJSON(STORE_SEARCHES, []);
+  if (!Array.isArray(savedSearches)) savedSearches = [];
+  savedSearches = savedSearches.filter(function (s) {
+    return s && typeof s === "object" && typeof s.id === "string" && s.id && typeof s.name === "string" && s.name;
+  });
 
   var alerts = readJSON(STORE_ALERTS, null);
   if (!alerts || typeof alerts !== "object") alerts = {};
@@ -384,6 +397,8 @@
     state.view = "tenders";
     state.tendersLoaded = false;
     state.tenders = [];
+    syncMeta = null;
+    clearTenderCache();
     try { Cloud.signOut(); } catch (e) {}
     route();
     toast("সেশন শেষ — আবার লগইন করুন।", "error");
@@ -402,6 +417,8 @@
     state.view = "tenders";
     state.tendersLoaded = false;
     state.tenders = [];
+    syncMeta = null;
+    clearTenderCache();
     try { Cloud.clearLocalSession(); } catch (e) {}
     route();
     toast(Cloud.errorMessage(err), "error");
@@ -1595,8 +1612,8 @@
   function alertStatusText() {
     if (!alertsSupported()) return "🔒 সাইট এখনো HTTP-তে চলছে — HTTPS চালু হলেই নতুন টেন্ডার ও ডেডলাইন অ্যালার্ট চালানো যাবে।";
     if (Notification.permission === "denied") return "ব্রাউজারে নোটিফিকেশন ব্লক করা আছে — ঠিকানা বারের সাইট সেটিংস থেকে অনুমতি দিন।";
-    if (alerts.enabled && Notification.permission === "granted") return "চালু আছে ✅ নতুন টেন্ডার যোগ হলে বা সেভ করা টেন্ডারের শেষ তারিখ ঘনিয়ে এলে জানাবে (অ্যাপ চালু থাকলে)।";
-    return "নতুন টেন্ডার ও সেভ করা টেন্ডারের শেষ তারিখের রিমাইন্ডার পেতে চালু করুন — ব্রাউজারের অনুমতি লাগবে।";
+    if (alerts.enabled && Notification.permission === "granted") return "চালু আছে ✅ সেভ করা সার্চ বা আপনার জেলা/এলাকায় নতুন টেন্ডার এলে, আর সেভ করা টেন্ডারের শেষ তারিখ ঘনিয়ে এলে জানাবে (অ্যাপ চালু থাকলে)।";
+    return "নতুন টেন্ডার (সেভ করা সার্চ/এলাকা অনুযায়ী) ও সেভ করা টেন্ডারের শেষ তারিখের রিমাইন্ডার পেতে চালু করুন — ব্রাউজারের অনুমতি লাগবে।";
   }
   function alertBtnLabel() {
     if (!alertsSupported()) return "🔒 অ্যালার্ট চালু করুন";
@@ -1775,24 +1792,74 @@
       Notification.requestPermission(function (perm) { finishEnableAlerts(perm); });
     }
   }
-  function checkAlerts() {
-    if (!alerts.enabled || !alertsSupported() || Notification.permission !== "granted") return;
+  function savedSearchMatch(t) {
+    for (var i = 0; i < savedSearches.length; i++) {
+      if (matchesFilters(t, savedSearches[i])) return savedSearches[i];
+    }
+    return null;
+  }
+  /* newTenders: freshly synced rows (null on first load -> use publish-date fallback).
+     Saved searches are matched first; the rest fall back to the current district scope. */
+  function checkAlerts(newTenders, opts) {
+    opts = opts || {};
     var now = Date.now();
-    var last = Number(alerts.lastCheck) || 0;
-    if (!last) { alerts.lastCheck = now; writeJSON(STORE_ALERTS, alerts); return; }
+    var supported = alerts.enabled && alertsSupported() && Notification.permission === "granted";
     var scope = state.district || "all";
     var fresh = [];
-    (state.tenders || []).forEach(function (t) {
-      if (!inDistrictScope(t, scope)) return;
-      var ts = Date.parse(t.publishDate || "");
-      if (!isNaN(ts) && ts > last && ts <= now + 10 * 60000) fresh.push({ t: t, ts: ts });
-    });
-    fresh.sort(function (a, b) { return b.ts - a.ts; });
-    if (fresh.length) {
-      var titles = fresh.slice(0, 2).map(function (x) { return displayTitle(x.t); }).join(" · ");
-      if (fresh.length > 2) titles += " সহ আরও " + (fresh.length - 2) + "টি";
-      notifyUser("🆕 " + scopeLabel() + " — " + fresh.length + "টি নতুন টেন্ডার", titles.slice(0, 220));
+    if (Array.isArray(newTenders)) {
+      fresh = newTenders.slice();
+    } else {
+      var last = Number(alerts.lastCheck) || 0;
+      if (!last) {
+        if (alerts.enabled) { alerts.lastCheck = now; writeJSON(STORE_ALERTS, alerts); }
+        return;
+      }
+      (state.tenders || []).forEach(function (t) {
+        var ts = Date.parse(t.publishDate || "");
+        if (!isNaN(ts) && ts > last && ts <= now + 10 * 60000) fresh.push(t);
+      });
     }
+    fresh.sort(function (a, b) {
+      return new Date(b.publishDate || b.addedAt || 0) - new Date(a.publishDate || a.addedAt || 0);
+    });
+
+    var searchGroups = [];
+    var bySearch = {};
+    var areaItems = [];
+    var hasSearches = savedSearches.length > 0;
+    fresh.forEach(function (t) {
+      var s = savedSearchMatch(t);
+      if (s) {
+        if (!bySearch[s.id]) { bySearch[s.id] = { search: s, items: [] }; searchGroups.push(bySearch[s.id]); }
+        bySearch[s.id].items.push(t);
+      } else if (inDistrictScope(t, scope) && (scope !== "all" || !hasSearches)) {
+        areaItems.push(t);
+      }
+    });
+
+    if (opts.announce && searchGroups.length) {
+      if (searchGroups.length === 1) {
+        toast('🔔 "' + searchGroups[0].search.name + '" সার্চে ' + searchGroups[0].items.length + "টি নতুন টেন্ডার এসেছে");
+      } else {
+        var totalMatched = searchGroups.reduce(function (n, g) { return n + g.items.length; }, 0);
+        toast("🔔 সেভ করা সার্চে " + totalMatched + "টি নতুন টেন্ডার এসেছে (" + searchGroups.length + "টি সার্চ)");
+      }
+    }
+
+    if (supported) {
+      searchGroups.forEach(function (g) {
+        var titles = g.items.slice(0, 2).map(displayTitle).join(" · ");
+        if (g.items.length > 2) titles += " সহ আরও " + (g.items.length - 2) + "টি";
+        notifyUser('🆕 "' + g.search.name + '" — ' + g.items.length + "টি নতুন টেন্ডার", titles.slice(0, 220));
+      });
+      if (areaItems.length) {
+        var areaTitles = areaItems.slice(0, 2).map(displayTitle).join(" · ");
+        if (areaItems.length > 2) areaTitles += " সহ আরও " + (areaItems.length - 2) + "টি";
+        notifyUser("🆕 " + scopeLabel() + " — " + areaItems.length + "টি নতুন টেন্ডার", areaTitles.slice(0, 220));
+      }
+    }
+    if (!supported) return;
+
     var notified = alerts.deadlineNotified || {};
     saved.forEach(function (id) {
       var t = findTender(id);
@@ -1980,23 +2047,84 @@
     fillPlaceSelect($("#panchayatFilter"), "সব পঞ্চায়েত", gps, state.panchayat, function (v) { state.panchayat = v; }, keep);
     var munis = state.district === "all" ? [] : idxList(placeIdx.munis[dk]);
     fillPlaceSelect($("#municipalityFilter"), "সব পৌরসভা", munis, state.municipality, function (v) { state.municipality = v; }, keep);
+    renderDeptFilter();
     syncArea();
   }
 
+  function deptOf(t) {
+    return String((t && t.org) || "").split("||")[0].trim();
+  }
+  function numOrNull(v) {
+    if (v === null || v === undefined || v === "") return null;
+    var n = Number(v);
+    return isNaN(n) ? null : n;
+  }
+  /* Department filter dropdown (live counts from the loaded tenders). */
+  function renderDeptFilter() {
+    var sel = $("#deptFilter");
+    if (!sel) return;
+    var counts = {};
+    (state.tenders || []).forEach(function (t) {
+      if (!isLiveTender(t)) return;
+      var d = deptOf(t);
+      if (!d) return;
+      counts[d] = (counts[d] || 0) + 1;
+    });
+    var items = Object.keys(counts).map(function (d) { return { key: d, name: d, count: counts[d] }; })
+      .sort(function (a, b) { return b.count - a.count || a.name.localeCompare(b.name); });
+    var cur = state.dept || "all";
+    var html = '<option value="all">সব দপ্তর</option>';
+    var found = false;
+    items.forEach(function (it) {
+      if (it.key === cur) found = true;
+      var label = it.name.length > 42 ? it.name.slice(0, 40) + "…" : it.name;
+      html += '<option value="' + esc(it.key) + '">' + esc(label) + " (" + it.count + ")</option>";
+    });
+    if (cur !== "all" && !found) {
+      var clabel = cur.length > 42 ? cur.slice(0, 40) + "…" : cur;
+      html += '<option value="' + esc(cur) + '">' + esc(clabel) + " (0)</option>";
+    }
+    sel.innerHTML = html;
+    sel.value = cur !== "all" ? cur : "all";
+    if (sel.value !== (cur !== "all" ? cur : "all")) { sel.value = "all"; state.dept = "all"; }
+    sel.disabled = items.length === 0 && state.dept === "all";
+    sel.classList.toggle("on", sel.value !== "all");
+  }
+
+  /* Shared by the list filter and saved-search alerts. f = state or a saved search. */
+  function matchesFilters(t, f) {
+    if (!t) return false;
+    f = f || state;
+    var p = placeInfo(t);
+    var district = f.district || "all";
+    if (district === "statewide") {
+      if (districtOf(t) !== "") return false;
+    } else if (district !== "all" && districtOf(t) !== district) return false;
+    var block = f.block || "all";
+    if (block !== "all" && p.blockKey !== block) return false;
+    var panchayat = f.panchayat || "all";
+    if (panchayat !== "all" && p.gpKey !== panchayat) return false;
+    var municipality = f.municipality || "all";
+    if (municipality !== "all" && p.muniKey !== municipality) return false;
+    var dept = f.dept || "all";
+    if (dept !== "all" && deptOf(t) !== dept) return false;
+    var minV = numOrNull(f.minValue), maxV = numOrNull(f.maxValue);
+    if (minV != null || maxV != null) {
+      var tv = numOrNull(t.value);
+      if (tv == null) return false;
+      if (minV != null && tv < minV) return false;
+      if (maxV != null && tv > maxV) return false;
+    }
+    var q = String(f.q || "").trim().toLowerCase();
+    if (!q) return true;
+    var hay = [t.title, t.workDesc, t.refNo, t.org, t.category, t.location, districtBn(districtOf(t)), authName(t.type, t.location)].join(" ").toLowerCase();
+    return hay.indexOf(q) !== -1;
+  }
+
   function filtered() {
-    var q = state.q.trim().toLowerCase();
     var list = state.tenders.filter(function (t) {
       if (state.savedOnly && saved.indexOf(t.id) === -1) return false;
-      var p = placeInfo(t);
-      if (state.district === "statewide") {
-        if (districtOf(t) !== "") return false;
-      } else if (state.district !== "all" && districtOf(t) !== state.district) return false;
-      if (state.block !== "all" && p.blockKey !== state.block) return false;
-      if (state.panchayat !== "all" && p.gpKey !== state.panchayat) return false;
-      if (state.municipality !== "all" && p.muniKey !== state.municipality) return false;
-      if (!q) return true;
-      var hay = [t.title, t.workDesc, t.refNo, t.org, t.category, t.location, districtBn(districtOf(t)), authName(t.type, t.location)].join(" ").toLowerCase();
-      return hay.indexOf(q) !== -1;
+      return matchesFilters(t, state);
     });
     list.sort(function (a, b) {
       if (state.sort === "publish") return new Date(b.publishDate || 0) - new Date(a.publishDate || 0);
@@ -2056,7 +2184,169 @@
   }
   function resetList() {
     state.shown = PAGE_SIZE;
+    renderSavedSearches();
     renderList();
+  }
+
+  /* ---------- saved searches (localStorage) ---------- */
+  function currentSearchFields() {
+    return {
+      q: String(state.q || ""),
+      district: state.district || "all",
+      block: state.block || "all",
+      panchayat: state.panchayat || "all",
+      municipality: state.municipality || "all",
+      dept: state.dept || "all",
+      minValue: String(state.minValue == null ? "" : state.minValue).trim(),
+      maxValue: String(state.maxValue == null ? "" : state.maxValue).trim()
+    };
+  }
+  function hasAnySearchFilter(f) {
+    return !!(f.q.trim() || f.district !== "all" || f.block !== "all" || f.panchayat !== "all" ||
+      f.municipality !== "all" || f.dept !== "all" || f.minValue || f.maxValue);
+  }
+  function optText(selId, val) {
+    var sel = $(selId);
+    if (!sel || !val || val === "all") return "";
+    for (var i = 0; i < sel.options.length; i++) {
+      if (sel.options[i].value === val) return String(sel.options[i].textContent || "").replace(/\s*\(\d+\)\s*$/, "").trim();
+    }
+    return "";
+  }
+  function searchSummary(f) {
+    var parts = [];
+    if (String(f.q || "").trim()) parts.push('"' + String(f.q).trim() + '"');
+    var d = optText("#districtFilter", f.district); if (d) parts.push(d);
+    var bl = optText("#blockFilter", f.block); if (bl) parts.push(bl);
+    var gp = optText("#panchayatFilter", f.panchayat); if (gp) parts.push(gp);
+    var mu = optText("#municipalityFilter", f.municipality); if (mu) parts.push(mu);
+    var dp = optText("#deptFilter", f.dept); if (dp) parts.push("দপ্তর: " + dp);
+    if (f.minValue || f.maxValue) {
+      parts.push("বাজেট: " + (f.minValue ? "₹" + fmtNum(f.minValue) : "₹0") + " – " + (f.maxValue ? "₹" + fmtNum(f.maxValue) : "সর্বোচ্চ"));
+    }
+    return parts.join(" · ");
+  }
+  function autoSearchName() {
+    var s = searchSummary(currentSearchFields());
+    return (s || "আমার সার্চ").slice(0, 40);
+  }
+  function sameSavedSearch(s, f) {
+    return String(s.q || "").trim().toLowerCase() === String(f.q || "").trim().toLowerCase() &&
+      (s.district || "all") === (f.district || "all") &&
+      (s.block || "all") === (f.block || "all") &&
+      (s.panchayat || "all") === (f.panchayat || "all") &&
+      (s.municipality || "all") === (f.municipality || "all") &&
+      (s.dept || "all") === (f.dept || "all") &&
+      String(s.minValue == null ? "" : s.minValue).trim() === String(f.minValue || "").trim() &&
+      String(s.maxValue == null ? "" : s.maxValue).trim() === String(f.maxValue || "").trim();
+  }
+  function renderSavedSearches() {
+    var bar = $("#savedSearchBar");
+    if (!bar) return;
+    if (!savedSearches.length) {
+      bar.style.display = "none";
+      bar.innerHTML = "";
+      return;
+    }
+    var cur = currentSearchFields();
+    var html = '<span class="savedsearches-label">⭐ সেভ করা সার্চ:</span>';
+    savedSearches.forEach(function (s) {
+      var active = sameSavedSearch(s, cur);
+      html += '<span class="saved-chip' + (active ? " active" : "") + '">' +
+        '<button type="button" class="saved-apply" data-apply-search="' + esc(s.id) + '" title="' + esc(s.summary || s.name) + '">' + esc(s.name) + "</button>" +
+        '<button type="button" class="saved-del" data-del-search="' + esc(s.id) + '" aria-label="' + esc(s.name) + ' মুছুন" title="মুছুন">✕</button>' +
+      "</span>";
+    });
+    bar.innerHTML = html;
+    bar.style.display = "";
+  }
+  function openSaveSearch() {
+    var f = currentSearchFields();
+    if (!hasAnySearchFilter(f)) {
+      toast("আগে কোনো সার্চ শব্দ বা ফিল্টার বেছে নিন, তারপর সেভ করুন।");
+      return;
+    }
+    var summary = searchSummary(f);
+    $("#sheet").innerHTML = '' +
+      '<div class="sheet-head">' +
+        "<div><h2 id=\"mTitle\">⭐ সার্চ সেভ করুন</h2>" +
+        '<p class="sheet-sub">পরে এক ক্লিকে একই সার্চ/ফিল্টার ফিরে পাবেন — সেভ করা সার্চে নতুন টেন্ডার এলে অ্যালার্টও পাবেন।</p></div>' +
+        '<button class="close" type="button" data-close aria-label="বন্ধ">✕</button>' +
+      "</div>" +
+      '<form id="saveSearchForm" class="stack-form">' +
+        '<label>সার্চের নাম<input name="name" type="text" maxlength="40" value="' + esc(autoSearchName()) + '" placeholder="যেমন: মুর্শিদাবাদ পৌরসভা" required></label>' +
+        '<div class="save-search-summary"><small>সেভ হচ্ছে:</small><b>' + esc(summary) + "</b></div>" +
+        '<div class="detail-actions">' +
+          '<button class="btn primary" type="submit">💾 সেভ করুন</button>' +
+          '<button class="btn" type="button" data-close>বাতিল</button>' +
+        "</div>" +
+      "</form>";
+    openModal();
+    var inp = $("#saveSearchForm input[name=name]");
+    if (inp) { try { inp.focus(); inp.select(); } catch (e) {} }
+  }
+  function saveSearchFromForm(form) {
+    var f = currentSearchFields();
+    if (!hasAnySearchFilter(f)) { toast("আগে কোনো সার্চ শব্দ বা ফিল্টার বেছে নিন।", "error"); return; }
+    var name = String((new FormData(form)).get("name") || "").trim().slice(0, 40);
+    if (!name) name = autoSearchName();
+    var item = {
+      id: "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      name: name,
+      q: f.q, district: f.district, block: f.block, panchayat: f.panchayat, municipality: f.municipality,
+      dept: f.dept, minValue: f.minValue, maxValue: f.maxValue,
+      sort: state.sort || "closing",
+      summary: searchSummary(f),
+      createdAt: Date.now()
+    };
+    var next = savedSearches.slice();
+    var replaced = false;
+    for (var i = 0; i < next.length; i++) {
+      if (String(next[i].name).trim() === name) { item.id = next[i].id; next[i] = item; replaced = true; break; }
+    }
+    if (!replaced) {
+      if (next.length >= 20) { toast("সর্বোচ্চ ২০টি সার্চ সেভ করা যায় — আগে কিছু মুছুন।", "error"); return; }
+      next.unshift(item);
+    }
+    savedSearches = next;
+    writeJSON(STORE_SEARCHES, savedSearches);
+    renderSavedSearches();
+    closeModal();
+    toast('⭐ সার্চ সেভ হয়েছে: "' + name + '"', "success");
+  }
+  function applySavedSearch(id) {
+    var s = null;
+    for (var i = 0; i < savedSearches.length; i++) if (savedSearches[i].id === id) { s = savedSearches[i]; break; }
+    if (!s) return;
+    state.q = String(s.q || "");
+    state.district = s.district || "all";
+    state.block = s.block || "all";
+    state.panchayat = s.panchayat || "all";
+    state.municipality = s.municipality || "all";
+    state.dept = s.dept || "all";
+    state.minValue = s.minValue == null ? "" : String(s.minValue);
+    state.maxValue = s.maxValue == null ? "" : String(s.maxValue);
+    state.sort = s.sort || "closing";
+    state.savedOnly = false;
+    $$(".bottomnav button").forEach(function (x) { x.classList.toggle("active", x.getAttribute("data-nav") === "list"); });
+    if ($("#q")) $("#q").value = state.q;
+    if ($("#minValue")) { $("#minValue").value = state.minValue; $("#minValue").classList.toggle("on", !!state.minValue); }
+    if ($("#maxValue")) { $("#maxValue").value = state.maxValue; $("#maxValue").classList.toggle("on", !!state.maxValue); }
+    if ($("#sortBy")) $("#sortBy").value = state.sort;
+    renderPlaceFilters();
+    resetList();
+    renderDashboard();
+    toast('⭐ "' + s.name + '" প্রয়োগ হয়েছে — ' + (filtered().length) + "টি টেন্ডার");
+  }
+  function deleteSavedSearch(id) {
+    var name = "";
+    savedSearches = savedSearches.filter(function (s) {
+      if (s.id === id) { name = s.name; return false; }
+      return true;
+    });
+    writeJSON(STORE_SEARCHES, savedSearches);
+    renderSavedSearches();
+    toast(name ? ('সেভ করা সার্চ "' + name + '" মুছে ফেলা হয়েছে') : "সেভ করা সার্চ মুছে ফেলা হয়েছে");
   }
 
   function findTender(id) {
@@ -2511,6 +2801,102 @@
     }
   }
 
+  /* ---------- local IndexedDB cache for instant start + incremental sync ---------- */
+  function idbOpen() {
+    if (!("indexedDB" in window)) return Promise.reject(new Error("no-idb"));
+    if (idbPromise) return idbPromise;
+    idbPromise = new Promise(function (resolve, reject) {
+      var req;
+      try { req = window.indexedDB.open(idbName, 1); } catch (e) { reject(e); return; }
+      req.onupgradeneeded = function () {
+        var db = req.result;
+        if (!db.objectStoreNames.contains("tenders")) db.createObjectStore("tenders", { keyPath: "id" });
+        if (!db.objectStoreNames.contains("kv")) db.createObjectStore("kv");
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error || new Error("idb-open")); };
+      req.onblocked = function () { reject(new Error("idb-blocked")); };
+    }).catch(function (e) { idbPromise = null; throw e; });
+    return idbPromise;
+  }
+  function cacheRow(t) {
+    var o = {};
+    for (var k in t) {
+      if (Object.prototype.hasOwnProperty.call(t, k) && k !== "_place") o[k] = t[k];
+    }
+    return o;
+  }
+  function cacheGetAll() {
+    return idbOpen().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(["tenders", "kv"], "readonly");
+        var rowsReq = tx.objectStore("tenders").getAll();
+        var metaReq = tx.objectStore("kv").get("meta");
+        tx.oncomplete = function () { resolve({ rows: rowsReq.result || [], meta: metaReq.result || null }); };
+        tx.onerror = function () { reject(tx.error || new Error("idb-read")); };
+        tx.onabort = function () { reject(tx.error || new Error("idb-read")); };
+      });
+    });
+  }
+  function cacheGetMeta() {
+    return idbOpen().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction("kv", "readonly");
+        var metaReq = tx.objectStore("kv").get("meta");
+        tx.oncomplete = function () { resolve(metaReq.result || null); };
+        tx.onerror = function () { reject(tx.error || new Error("idb-meta")); };
+        tx.onabort = function () { reject(tx.error || new Error("idb-meta")); };
+      });
+    });
+  }
+  function cacheReplace(rows, meta) {
+    return idbOpen().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(["tenders", "kv"], "readwrite");
+        var st = tx.objectStore("tenders");
+        st.clear();
+        (rows || []).forEach(function (t) { st.put(cacheRow(t)); });
+        tx.objectStore("kv").put(meta, "meta");
+        tx.oncomplete = function () { resolve(true); };
+        tx.onerror = function () { reject(tx.error || new Error("idb-write")); };
+        tx.onabort = function () { reject(tx.error || new Error("idb-write")); };
+      });
+    }).catch(function () { return false; });
+  }
+  function cacheMerge(upserts, deletes, meta) {
+    return idbOpen().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(["tenders", "kv"], "readwrite");
+        var st = tx.objectStore("tenders");
+        (upserts || []).forEach(function (t) { st.put(cacheRow(t)); });
+        (deletes || []).forEach(function (id) { st.delete(id); });
+        if (meta) tx.objectStore("kv").put(meta, "meta");
+        tx.oncomplete = function () { resolve(true); };
+        tx.onerror = function () { reject(tx.error || new Error("idb-write")); };
+        tx.onabort = function () { reject(tx.error || new Error("idb-write")); };
+      });
+    }).catch(function () { return false; });
+  }
+  function clearTenderCache() {
+    if (!("indexedDB" in window)) return;
+    idbOpen().then(function (db) {
+      try {
+        var tx = db.transaction(["tenders", "kv"], "readwrite");
+        tx.objectStore("tenders").clear();
+        tx.objectStore("kv").clear();
+      } catch (e) {}
+    }).catch(function () {});
+  }
+  function cacheUid() { return (state.user && state.user.id) ? String(state.user.id) : ""; }
+  function renderTenderData() {
+    state.shown = PAGE_SIZE;
+    renderStats();
+    buildPlaceIndex();
+    renderPlaceFilters();
+    resetList();
+    syncDemoBanner();
+  }
+
   /* ---------- data loading ---------- */
   function refreshMe() {
     return Cloud.getMe().then(function (data) {
@@ -2542,37 +2928,87 @@
     if (!state.user || !isActive()) return Promise.resolve();
     if (state.tendersLoading) return Promise.resolve();
     state.tendersLoading = true;
-    return Cloud.listTenders().then(function (rows) {
-      state.tendersLoading = false;
-      var list = (rows || []).map(mapTender).filter(isLiveTender);
-      var prevCount = state.tenders.length;
-      var prevIds = {};
-      if (silent && state.tendersLoaded) state.tenders.forEach(function (t) { prevIds[t.id] = 1; });
-      var newCount = 0;
-      if (silent && prevCount > 0) list.forEach(function (t) { if (!prevIds[t.id]) newCount++; });
-      state.tenders = list.length ? list : demoFallback();
-      state.tendersLoaded = true;
-      state.shown = PAGE_SIZE;
-      renderStats();
-      buildPlaceIndex();
-      renderPlaceFilters();
-      renderList();
-      syncDemoBanner();
-      checkAlerts();
-      if (silent && prevCount > 0 && newCount > 0) toast("🆕 " + newCount + "টি নতুন টেন্ডার যোগ হয়েছে");
-      return list;
+    var uid = cacheUid();
+    var hadPrev = state.tendersLoaded && state.tenders.length > 0;
+    var prevIds = {};
+    if (state.tendersLoaded) state.tenders.forEach(function (t) { prevIds[t.id] = 1; });
+
+    var prep;
+    if (!state.tendersLoaded) {
+      /* First load: show the cached list instantly, then sync in the background. */
+      prep = cacheGetAll().then(function (c) {
+        if (!c || !c.rows || !c.rows.length) return;
+        if (!c.meta || String(c.meta.uid || "") !== uid) return;
+        syncMeta = c.meta;
+        var live = c.rows.map(function (r) { return normalizeTender(r); }).filter(isLiveTender);
+        if (!live.length) return;
+        state.tenders = live;
+        state.tendersLoaded = true;
+        hadPrev = true;
+        live.forEach(function (t) { prevIds[t.id] = 1; });
+        renderTenderData();
+      }).catch(function () {});
+    } else if (!syncMeta) {
+      prep = cacheGetMeta().then(function (m) {
+        if (m && String(m.uid || "") === uid) syncMeta = m;
+      }).catch(function () {});
+    } else {
+      prep = Promise.resolve();
+    }
+
+    return prep.then(function () {
+      var now = Date.now();
+      var canInc = !!(syncMeta && syncMeta.lastSync && syncMeta.fullAt &&
+        (now - Number(syncMeta.fullAt)) < FULL_SYNC_MS);
+      var sinceIso = canInc ? new Date(Number(syncMeta.lastSync) - OVERLAP_MS).toISOString() : "";
+      return (canInc ? Cloud.listTendersSince(sinceIso) : Cloud.listTenders()).then(function (rows) {
+        state.tendersLoading = false;
+        var prevList = state.tenders || [];
+        var incoming = (rows || []).map(mapTender).filter(isLiveTender);
+        var mergedMap = {};
+        if (canInc) prevList.forEach(function (t) { mergedMap[t.id] = t; });
+        incoming.forEach(function (t) { mergedMap[t.id] = t; });
+        var list = Object.keys(mergedMap).map(function (k) { return mergedMap[k]; }).filter(isLiveTender);
+        var newList = incoming.filter(function (t) { return !prevIds[t.id]; });
+        var demoMode = false;
+        if (!list.length && !canInc) {
+          list = demoFallback();
+          demoMode = true;
+        }
+        var savedAt = Date.now();
+        var nextMeta = {
+          uid: uid,
+          lastSync: savedAt,
+          fullAt: (canInc && syncMeta && syncMeta.fullAt) ? Number(syncMeta.fullAt) : savedAt
+        };
+        if (!demoMode) {
+          if (canInc) {
+            var liveIds = {};
+            list.forEach(function (t) { liveIds[t.id] = 1; });
+            var removed = [];
+            prevList.forEach(function (t) { if (!liveIds[t.id]) removed.push(t.id); });
+            cacheMerge(incoming, removed, nextMeta);
+          } else {
+            cacheReplace(incoming, nextMeta);
+          }
+        }
+        syncMeta = nextMeta;
+        state.tenders = list;
+        state.tendersLoaded = true;
+        renderTenderData();
+        var announce = hadPrev && newList.length > 0;
+        if (announce) toast("🆕 " + newList.length + "টি নতুন টেন্ডার যোগ হয়েছে");
+        checkAlerts(hadPrev ? newList : null, { announce: announce });
+        return list;
+      });
     }).catch(function (err) {
       state.tendersLoading = false;
       if (handleAuthLoss(err)) return;
       if (!state.tendersLoaded) {
         state.tenders = demoFallback();
         state.tendersLoaded = true;
-        renderStats();
-        buildPlaceIndex();
-        renderPlaceFilters();
-        renderList();
-        syncDemoBanner();
-        checkAlerts();
+        renderTenderData();
+        checkAlerts(null, {});
       }
       if (!silent) toast(Cloud.errorMessage(err), "error");
     });
@@ -2580,9 +3016,15 @@
   /* Remove tenders whose closing time just passed, without waiting for network. */
   function pruneExpiredTenders() {
     if (!state.tendersLoaded || !state.tenders || !state.tenders.length) return;
-    var live = state.tenders.filter(isLiveTender);
+    var removed = [];
+    var live = state.tenders.filter(function (t) {
+      if (isLiveTender(t)) return true;
+      removed.push(t.id);
+      return false;
+    });
     if (live.length === state.tenders.length) return;
     state.tenders = live;
+    if (removed.length) cacheMerge([], removed, null);
     renderStats();
     buildPlaceIndex();
     renderPlaceFilters();
@@ -2634,6 +3076,7 @@
         form.reset();
         state.view = "tenders";
         state.tendersLoaded = false;
+        syncMeta = null;
         state.documents = [];
         state.docsLoaded = false;
         onMe(data);
@@ -2674,6 +3117,7 @@
           form.reset();
           state.view = "tenders";
           state.tendersLoaded = false;
+          syncMeta = null;
           state.documents = [];
           state.docsLoaded = false;
           onMe(data);
@@ -2753,6 +3197,8 @@
         state.docsLoaded = false;
         state.tenders = [];
         state.tendersLoaded = false;
+        syncMeta = null;
+        clearTenderCache();
         state.view = "tenders";
         closeModal();
         route();
@@ -2764,6 +3210,37 @@
       state.q = e.target.value;
       resetList();
     });
+    var deptSel = $("#deptFilter");
+    if (deptSel) {
+      deptSel.addEventListener("change", function (e) {
+        state.dept = e.target.value || "all";
+        resetList();
+      });
+    }
+    function onBudgetInput(which) {
+      return function (e) {
+        var v = String(e.target.value || "").trim();
+        if (v && !isNaN(Number(v)) && Number(v) < 0) v = "0";
+        state[which] = v;
+        e.target.classList.toggle("on", !!v);
+        resetList();
+      };
+    }
+    var minValEl = $("#minValue");
+    if (minValEl) minValEl.addEventListener("input", onBudgetInput("minValue"));
+    var maxValEl = $("#maxValue");
+    if (maxValEl) maxValEl.addEventListener("input", onBudgetInput("maxValue"));
+    var saveSearchEl = $("#saveSearchBtn");
+    if (saveSearchEl) saveSearchEl.addEventListener("click", function () { openSaveSearch(); });
+    var savedBarEl = $("#savedSearchBar");
+    if (savedBarEl) {
+      savedBarEl.addEventListener("click", function (e) {
+        var applyBtn = e.target.closest("[data-apply-search]");
+        if (applyBtn) { applySavedSearch(applyBtn.getAttribute("data-apply-search")); return; }
+        var delBtn = e.target.closest("[data-del-search]");
+        if (delBtn) { deleteSavedSearch(delBtn.getAttribute("data-del-search")); return; }
+      });
+    }
     var districtSel = $("#districtFilter");
     if (districtSel) {
       districtSel.addEventListener("change", function (e) {
@@ -2874,6 +3351,13 @@
       if (!pol) return;
       e.preventDefault();
       openPolicy(pol.getAttribute("data-policy"));
+    });
+
+    $("#modal").addEventListener("submit", function (e) {
+      if (e.target && e.target.id === "saveSearchForm") {
+        e.preventDefault();
+        saveSearchFromForm(e.target);
+      }
     });
 
     $("#modal").addEventListener("click", function (e) {
@@ -3016,6 +3500,7 @@
     renderDistricts();
     buildPlaceIndex();
     renderPlaceFilters();
+    renderSavedSearches();
     registerSw();
     renderPublicPlans();
     if (!Cloud.configured()) {
