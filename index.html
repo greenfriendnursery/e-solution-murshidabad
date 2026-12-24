@@ -15,7 +15,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="styles.css?v=36">
+<link rel="stylesheet" href="styles.css?v=37">
 </head>
 <body>
 
@@ -186,7 +186,16 @@
           <option value="all">সব পৌরসভা</option>
         </select>
       </div>
+      <div class="filterrow filterrow2" id="filterRow2">
+        <select id="deptFilter" aria-label="দপ্তর">
+          <option value="all">সব দপ্তর</option>
+        </select>
+        <input id="minValue" type="number" min="0" step="1000" inputmode="numeric" placeholder="সর্বনিম্ন বাজেট ₹" aria-label="সর্বনিম্ন বাজেট">
+        <input id="maxValue" type="number" min="0" step="1000" inputmode="numeric" placeholder="সর্বোচ্চ বাজেট ₹" aria-label="সর্বোচ্চ বাজেট">
+        <button type="button" id="saveSearchBtn" class="btn primary save-search-btn" title="এই সার্চ ও ফিল্টার সেভ করুন">💾 সার্চ সেভ</button>
+      </div>
       <div class="myarea" id="myAreaBar" style="display:none"></div>
+      <div class="savedsearches" id="savedSearchBar" style="display:none"></div>
     </div>
 
     <div class="listhead">
@@ -238,9 +247,9 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="data.js?v=36"></script>
-<script src="supabase-config.js?v=36"></script>
-<script src="cloud.js?v=36"></script>
-<script src="app.js?v=36"></script>
+<script src="data.js?v=37"></script>
+<script src="supabase-config.js?v=37"></script>
+<script src="cloud.js?v=37"></script>
+<script src="app.js?v=37"></script>
 </body>
 </html>
