@@ -351,15 +351,15 @@
     });
   }
 
-  function listTenders() {
-    /* Load every active tender in pages (PostgREST caps each response around 1000 rows).
+  var TENDER_COLS = "id,title,ref_no,org,type,location,district,category,value,publish_date,closing_date,opening_date,source_url,pdf_url,summary,auto,demo,added_at,extended,updated_at";
+  function fetchTenderPages(extraFilter) {
+    /* Load tenders in pages (PostgREST caps each response around 1000 rows).
        Pages are requested in parallel batches of 10 with a deterministic id order;
-       results are de-duplicated by id. */
+       results are de-duplicated by id. Expired tenders are dropped server-side. */
     var PAGE = 1000;
     var BATCH = 10;
-    var cols = "id,title,ref_no,org,type,location,district,category,value,publish_date,closing_date,opening_date,source_url,pdf_url,summary,auto,demo,added_at,extended";
-    /* Expired tenders are dropped server-side too (closing_date is timestamptz). */
     var liveFilter = "&closing_date=gt." + encodeURIComponent(new Date().toISOString());
+    var filter = liveFilter + (extraFilter || "");
     var all = [];
     var seen = {};
     var rounds = 0;
@@ -376,7 +376,7 @@
       var jobs = [];
       for (var i = 0; i < BATCH; i++) {
         (function (off) {
-          jobs.push(get("tenders?select=" + cols + "&order=id.asc&limit=" + PAGE + "&offset=" + off + liveFilter).then(function (rows) {
+          jobs.push(get("tenders?select=" + TENDER_COLS + "&order=id.asc&limit=" + PAGE + "&offset=" + off + filter).then(function (rows) {
             return { off: off, rows: rows || [] };
           }));
         })(start + i * PAGE);
@@ -393,6 +393,14 @@
       });
     }
     return batch(0);
+  }
+  function listTenders() {
+    return fetchTenderPages("");
+  }
+  function listTendersSince(sinceIso) {
+    /* Incremental sync: only rows that changed after sinceIso (still live). */
+    if (!sinceIso) return listTenders();
+    return fetchTenderPages("&updated_at=gt." + encodeURIComponent(String(sinceIso)));
   }
 
   /* ---------- private storage helpers ---------- */
@@ -730,6 +738,7 @@
     getMe: getMe,
     getBootstrap: getBootstrap,
     listTenders: listTenders,
+    listTendersSince: listTendersSince,
     uploadPaymentScreenshot: uploadPaymentScreenshot,
     getPaymentScreenshotUrl: getPaymentScreenshotUrl,
     submitPaymentRequest: submitPaymentRequest,
