@@ -142,6 +142,40 @@ main{max-width:var(--max);margin:0 auto;padding:16px 16px 96px}
 @media(max-width:620px){
   .filterrow{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+/* v37: department + budget filters and saved searches */
+.filterrow2{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr) auto;align-items:center;padding-top:7px}
+.filterrow2 input{
+  width:100%;min-width:0;border:1.5px solid var(--line);background:#fff;color:var(--ink);
+  padding:8px 10px;border-radius:12px;font-size:12.5px;font-weight:800;font-family:inherit;
+}
+.filterrow2 input::placeholder{color:#9ca3af;font-weight:700}
+.filterrow2 input:focus{outline:none;border-color:var(--blue);background:#FFF7ED}
+.filterrow2 input.on{border-color:var(--blue);background:#FFF7ED;color:#7C2D12}
+.save-search-btn{white-space:nowrap;border-radius:12px;padding:8px 11px;font-size:12px}
+.savedsearches{
+  display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:8px;
+  background:#f5f3ff;border:1px solid #ddd6fe;border-radius:12px;padding:7px 10px;
+}
+.savedsearches-label{font-size:12px;font-weight:800;color:#5b21b6}
+.saved-chip{display:inline-flex;align-items:center;border:1.5px solid #c4b5fd;background:#fff;border-radius:999px;overflow:hidden;max-width:100%}
+.saved-chip.active{background:#5b21b6;border-color:#5b21b6}
+.saved-chip .saved-apply{
+  border:0;background:transparent;color:#4c1d95;font-family:inherit;font-size:12px;font-weight:800;
+  padding:6px 4px 6px 11px;cursor:pointer;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.saved-chip.active .saved-apply{color:#fff}
+.saved-chip .saved-del{
+  border:0;background:transparent;color:#7c3aed;font-size:11px;font-weight:900;
+  padding:6px 9px 6px 5px;cursor:pointer;line-height:1;
+}
+.saved-chip.active .saved-del{color:#e9d5ff}
+.save-search-summary{background:#f5f3ff;border:1px solid #ddd6fe;border-radius:12px;padding:9px 11px;font-size:12.5px;color:#4c1d95;line-height:1.55;word-break:break-word}
+.save-search-summary small{display:block;font-size:11px;font-weight:800;color:#6d28d9;margin-bottom:2px}
+@media(max-width:620px){
+  .filterrow2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .filterrow2 #deptFilter{grid-column:1/-1}
+  .filterrow2 .save-search-btn{grid-column:1/-1}
+}
 
 /* list */
 .listhead{display:flex;align-items:center;gap:10px;margin:2px 2px 10px}
