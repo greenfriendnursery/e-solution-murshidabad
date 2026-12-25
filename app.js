@@ -1378,7 +1378,7 @@
     setBusy(btn, true, "সেভ হচ্ছে…");
     var email = "";
     Cloud.updatePassword(np).then(function (data) {
-      email = (data && data.user && data.user.email) || "";
+      email = (data && (data.email || (data.user && data.user.email))) || "";
       return Cloud.revokeSession();
     }).then(function () {
       state.pendingRecovery = false;
