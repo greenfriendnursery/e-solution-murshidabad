@@ -823,6 +823,8 @@
       "Email not confirmed": "ইমেইল যাচাই করুন, তারপর লগইন করুন।",
       "Email not confirmed.": "ইমেইল যাচাই করুন, তারপর লগইন করুন।",
       "Password should be at least 6 characters.": "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।",
+      "New password should be different from the old password.": "নতুন পাসওয়ার্ড আগেরটির থেকে আলাদা হতে হবে।",
+      "Email link is invalid or has expired": "লিংকটির মেয়াদ শেষ বা ভুল — আবার “পাসওয়ার্ড ভুলে গেছেন?” চেষ্টা করুন।",
       "Unable to validate email address: invalid format": "ইমেইল ঠিকানা ঠিক নেই।",
       "over_email_send_rate_limit": "অনেকবার চেষ্টা হয়েছে — কিছুক্ষণ পরে আবার চেষ্টা করুন।",
       "Failed to fetch": "সার্ভারে পৌঁছানো যাচ্ছে না — ইন্টারনেট দেখুন।",
