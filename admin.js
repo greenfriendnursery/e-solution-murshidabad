@@ -831,7 +831,7 @@
     setBusy(btn, true, "সেভ হচ্ছে…");
     Cloud.adminUpdateSettings(vals).then(function (res) {
       toast((res && res.message) || "সেটিংস সেভ হয়েছে ✅", "success");
-      return loadAll();
+      return loadAll().then(function () { setBusy(btn, false); });
     }).catch(function (err) {
       if (handleErr(err)) return;
       toast(Cloud.errorMessage(err), "error");
