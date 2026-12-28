@@ -15,7 +15,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="styles.css?v=42">
+<link rel="stylesheet" href="styles.css?v=43">
 </head>
 <body>
 
@@ -49,13 +49,13 @@
   </div>
   <div class="hero-card">
     <div class="hero-copy">
-      <span class="pill-badge">🔒 মেম্বার-অনলি টেন্ডার পোর্টাল</span>
+      <span class="pill-badge" id="heroPill">🔒 মেম্বার-অনলি টেন্ডার পোর্টাল</span>
       <h2>পশ্চিমবঙ্গের সব জেলার সরকারি টেন্ডার — এক জায়গায়</h2>
-      <p>জেলা, ব্লক, পৌরসভা ও দপ্তর অনুযায়ী টেন্ডার খুঁজুন — শেষ তারিখ, রেফারেন্স নম্বর ও অফিসিয়াল লিংকসহ। মেম্বারশিপ নিলে সব টেন্ডার আনলক হবে।</p>
+      <p id="heroLead">জেলা, ব্লক, পৌরসভা ও দপ্তর অনুযায়ী টেন্ডার খুঁজুন — শেষ তারিখ, রেফারেন্স নম্বর ও অফিসিয়াল লিংকসহ। মেম্বারশিপ নিলে সব টেন্ডার আনলক হবে।</p>
       <div class="hero-highlights">
         <div class="highlight-item">✅ পশ্চিমবঙ্গের সব জেলা ও দপ্তরের সক্রিয় টেন্ডার</div>
         <div class="highlight-item">✅ নতুন টেন্ডার, শেষ তারিখ ও রেফারেন্স নম্বরসহ</div>
-        <div class="highlight-item">✅ অ্যাডমিন যাচাইকৃত সাবস্ক্রিপশন</div>
+        <div class="highlight-item" id="heroHighlight3">✅ অ্যাডমিন যাচাইকৃত সাবস্ক্রিপশন</div>
       </div>
     </div>
 
@@ -99,23 +99,28 @@
             <input type="email" name="email" required placeholder="you@domain.com" autocomplete="email">
           </label>
         </div>
-        <div class="grid-2">
+        <div class="grid-2" id="registerSecondRow">
           <label>
             পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) *
             <input type="password" name="password" required minlength="6" placeholder="******" autocomplete="new-password">
           </label>
-          <label>
+          <label id="registerPlanField">
             পছন্দের প্ল্যান
             <select name="plan_id" id="registerPlanSelect"></select>
           </label>
         </div>
-        <button type="submit" class="btn primary btn-full">রেজিস্ট্রেশন ও পেমেন্ট ধাপে যান</button>
+        <button type="submit" class="btn primary btn-full" id="registerSubmitBtn">রেজিস্ট্রেশন ও পেমেন্ট ধাপে যান</button>
       </form>
       <p class="device-lock-hint">🔒 একটি আইডি একসাথে শুধু একটি মোবাইলে চলে।</p>
     </div>
   </div>
 
-  <section class="section-block">
+  <div class="free-banner hidden" id="freeGateBox">
+    <b>🎉 এখন লগইন করলেই সব টেন্ডার ফ্রি!</b>
+    <span>নতুন অ্যাকাউন্ট খুলুন বা লগইন করুন — এখন কোনো পেমেন্ট বা সাবস্ক্রিপশন লাগবে না। শুধু একটি আইডি একটি মোবাইলে চলবে।</span>
+  </div>
+
+  <section class="section-block" id="plansSection">
     <div class="section-head">
       <h3>সাবস্ক্রিপশন প্ল্যানসমূহ</h3>
       <p>সক্রিয় সাবস্ক্রিপশন ছাড়া টেন্ডার তালিকা দেখা যাবে না — শুধু পেইড মেম্বারদের জন্য।</p>
@@ -236,7 +241,7 @@
     <button data-nav="list" type="button"><i>📄</i>টেন্ডার</button>
     <button data-nav="saved" type="button"><i>🔖</i>সেভ</button>
     <button data-nav="docs" type="button"><i>📁</i>ডকুমেন্ট</button>
-    <button data-nav="sub" type="button"><i>💳</i>সাবস্ক্রিপশন</button>
+    <button data-nav="sub" id="navSub" type="button"><i>💳</i>সাবস্ক্রিপশন</button>
     <button data-nav="info" type="button"><i>ℹ️</i>তথ্য</button>
   </nav>
 </div>
@@ -250,9 +255,9 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="data.js?v=42"></script>
-<script src="supabase-config.js?v=42"></script>
-<script src="cloud.js?v=42"></script>
-<script src="app.js?v=42"></script>
+<script src="data.js?v=43"></script>
+<script src="supabase-config.js?v=43"></script>
+<script src="cloud.js?v=43"></script>
+<script src="app.js?v=43"></script>
 </body>
 </html>
