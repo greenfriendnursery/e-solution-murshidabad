@@ -29,7 +29,7 @@
   var WB_SEARCH_URL = "https://tenders.wb.gov.in/nggepnic/#/TenderSearch";
 
   var installPrompt = null;
-  var APP_VERSION = "43";
+  var APP_VERSION = "44";
   var lastTrackAt = 0;
 
   var state = {
