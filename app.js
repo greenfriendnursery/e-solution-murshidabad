@@ -29,6 +29,8 @@
   var WB_SEARCH_URL = "https://tenders.wb.gov.in/nggepnic/#/TenderSearch";
 
   var installPrompt = null;
+  var APP_VERSION = "43";
+  var lastTrackAt = 0;
 
   var state = {
     user: null,
@@ -282,6 +284,47 @@
     var s = state.settings || {};
     return s[key] != null && String(s[key]).trim() !== "" ? String(s[key]) : fallback;
   }
+  function freeModeOn() {
+    var v = String(setting("free_mode", "false") || "").trim().toLowerCase();
+    return v === "true" || v === "1" || v === "on" || v === "yes";
+  }
+  /* Keep logged-out / login-screen copy in sync with the admin free-mode toggle. */
+  function syncModeUI() {
+    var free = freeModeOn();
+    var pill = $("#heroPill");
+    if (pill) pill.textContent = free ? "🎁 লগইন করলেই সব টেন্ডার ফ্রি" : "🔒 মেম্বার-অনলি টেন্ডার পোর্টাল";
+    var lead = $("#heroLead");
+    if (lead) lead.textContent = free
+      ? "জেলা, ব্লক, পৌরসভা ও দপ্তর অনুযায়ী টেন্ডার খুঁজুন — শেষ তারিখ, রেফারেন্স নম্বর ও অফিসিয়াল লিংকসহ। এখন লগইন করলেই সব টেন্ডার বিনামূল্যে দেখতে পাবেন।"
+      : "জেলা, ব্লক, পৌরসভা ও দপ্তর অনুযায়ী টেন্ডার খুঁজুন — শেষ তারিখ, রেফারেন্স নম্বর ও অফিসিয়াল লিংকসহ। মেম্বারশিপ নিলে সব টেন্ডার আনলক হবে।";
+    var h3 = $("#heroHighlight3");
+    if (h3) h3.textContent = free ? "✅ লগইন করলেই সব টেন্ডার ফ্রি" : "✅ অ্যাডমিন যাচাইকৃত সাবস্ক্রিপশন";
+    var fb = $("#freeGateBox");
+    if (fb) fb.classList.toggle("hidden", !free);
+    var ps = $("#plansSection");
+    if (ps) ps.classList.toggle("hidden", free);
+    var pf = $("#registerPlanField");
+    if (pf) pf.classList.toggle("hidden", free);
+    var rg = $("#registerSecondRow");
+    if (rg) rg.classList.toggle("single-col", free);
+    var rb = $("#registerSubmitBtn");
+    if (rb) rb.textContent = free ? "রেজিস্টার করুন — ফ্রি অ্যাক্সেস নিন" : "রেজিস্ট্রেশন ও পেমেন্ট ধাপে যান";
+    var navSub = $("#navSub");
+    if (navSub) navSub.innerHTML = "<i>💳</i>" + (free ? "অ্যাকাউন্ট" : "সাবস্ক্রিপশন");
+    updateTopbar();
+  }
+  /* Re-read plans/settings (free mode may have been toggled by admin). */
+  function refreshBootstrap() {
+    return Cloud.getBootstrap().then(function (b) {
+      state.bootstrap = b;
+      state.allPlans = b.allPlans || b.plans || [];
+      state.settings = b.settings || {};
+      renderPublicPlans();
+      syncModeUI();
+      syncSupportLinks();
+      return b;
+    }).catch(function () { return null; });
+  }
 
   /* ---------- WhatsApp support link helpers ---------- */
   function waSupportDigits() {
@@ -352,10 +395,13 @@
         '<a class="btn wa" href="' + esc(wa) + '" target="_blank" rel="noopener">💬 হোয়াটসঅ্যাপে পাঠান</a>' +
         '<button class="btn primary" type="button" data-share-native="1">📤 অন্য অ্যাপে শেয়ার করুন</button>' +
       '</div>' +
-      '<p class="note">ইনস্টল করা ফ্রি — টেন্ডার দেখতে সাবস্ক্রিপশন নিতে হবে। অ্যাপ নিজে থেকেই আপডেট হয়।</p>';
+      '<p class="note">' + (freeModeOn()
+        ? "ইনস্টল করা ফ্রি — লগইন করলেই সব টেন্ডার বিনামূল্যে দেখা যাবে। অ্যাপ নিজে থেকেই আপডেট হয়।"
+        : "ইনস্টল করা ফ্রি — টেন্ডার দেখতে সাবস্ক্রিপশন নিতে হবে। অ্যাপ নিজে থেকেই আপডেট হয়।") + "</p>";
     openModal();
   }
-  function isActive() {
+  /* Pure paid/admin access (ignores free mode). */
+  function isPaidActive() {
     var u = state.user;
     if (!u) return false;
     if (u.role === "admin") return true;
@@ -363,6 +409,21 @@
     if (!u.subscription_end) return false;
     var end = Date.parse(u.subscription_end);
     return !isNaN(end) && end > Date.now();
+  }
+  /* Free mode: any logged-in customer (suspended excluded) gets access. */
+  function freeAccess() {
+    var u = state.user;
+    if (!u) return false;
+    if (!freeModeOn()) return false;
+    if (u.role === "admin") return true;
+    if (u.subscription_status === "suspended") return false;
+    return true;
+  }
+  function isActive() {
+    return isPaidActive() || freeAccess();
+  }
+  function isFreeOnly() {
+    return !!state.user && freeAccess() && !isPaidActive();
   }
 
   var toastTimer = null;
@@ -589,6 +650,7 @@
           }).join("")
         : '<option value="">প্ল্যান নেই</option>';
     }
+    syncModeUI();
   }
 
   /* ---------- render: topbar / routing ---------- */
@@ -604,11 +666,14 @@
     adminLink.classList.toggle("hidden", u.role !== "admin");
     chip.classList.remove("hidden");
     logout.classList.remove("hidden");
+    var freeOnly = isFreeOnly();
     if (u.role === "admin") {
       chip.textContent = "👤 " + (u.name || "Admin") + " · অ্যাডমিন";
-    } else if (isActive()) {
+    } else if (isPaidActive()) {
       var plan = planById(u.plan_id);
       chip.textContent = "👤 " + (u.name || "") + " · " + (plan ? plan.name_bn : "সক্রিয়");
+    } else if (freeOnly) {
+      chip.textContent = "👤 " + (u.name || "") + " · ফ্রি অ্যাক্সেস";
     } else {
       chip.textContent = "👤 " + (u.name || "") + " · " + statusBn(u.subscription_status);
     }
@@ -638,12 +703,19 @@
     if (!u) { showGate(); return; }
     if (state.view === "documents") { showDocsView(); return; }
     if (!isActive()) {
+      /* access lost (e.g. free mode turned off) — never keep tenders in memory/cache */
+      if (state.tendersLoaded || (state.tenders && state.tenders.length)) {
+        state.tenders = [];
+        state.tendersLoaded = false;
+        syncMeta = null;
+        clearTenderCache();
+      }
       showPaywall(false);
       return;
     }
     if (state.view === "subscription") {
-      showPaywall(true);
-      return;
+      if (isFreeOnly()) { state.view = "tenders"; }
+      else { showPaywall(true); return; }
     }
     $("#docsView") && $("#docsView").classList.add("hidden");
     $("#authGate").classList.add("hidden");
@@ -901,6 +973,29 @@
 
   function buildPaywallHTML(manage) {
     var u = state.user;
+    /* Free mode is ON but this account is blocked (suspended) — no payment UI. */
+    if (!manage && freeModeOn() && !isActive()) {
+      return '' +
+        '<div class="paywall-card">' +
+          '<div class="paywall-header">' +
+            '<div>' +
+              '<span class="status-badge status-suspended" id="subStatusBadge">স্থগিত</span>' +
+              '<h2>অ্যাকাউন্ট সাময়িকভাবে স্থগিত</h2>' +
+              '<p id="paywallMessage">আপনার অ্যাকাউন্টটি সাময়িকভাবে স্থগিত করা হয়েছে। বিস্তারিত জানতে বা সমাধানের জন্য WhatsApp সাপোর্টে যোগাযোগ করুন।</p>' +
+            '</div>' +
+            '<div class="paywall-top-actions">' +
+              '<button type="button" class="btn" id="refreshAuthBtn">🔄 স্ট্যাটাস রিফ্রেশ</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="detail-actions">' +
+            waSupportBtnHTML("WhatsApp সাপোর্ট") +
+            '<button type="button" class="btn" data-policy="faq">❓ সহায়তা / FAQ</button>' +
+          '</div>' +
+          '<p class="note">⚠️ E solution.in সরকারি অ্যাপ নয়।</p>' +
+          policyLinksHTML(true) +
+          policyContactHTML(true) +
+        '</div>';
+    }
     var plans = activePlans();
     var upi = setting("admin_upi_id", "yourupi@okaxis");
     var upiName = setting("admin_upi_name", "E solution.in");
@@ -1083,6 +1178,10 @@
         ["AI সহকারী আছে কি?",
           "বর্তমানে নেই। ভবিষ্যতে ফ্রি টিয়ার ও দৈনিক সীমা মেনে যোগ করা হতে পারে।"]
       ];
+      if (freeModeOn()) {
+        qa.unshift(["এখন কি অ্যাপ ব্যবহার করতে টাকা লাগে?",
+          "না — এখন লগইন করা সব ইউজারের জন্য সব টেন্ডার সম্পূর্ণ বিনামূল্যে দেখা যাচ্ছে। কোনো পেমেন্ট বা সাবস্ক্রিপশন লাগবে না। ভবিষ্যতে পেমেন্ট চালু হলে অ্যাডমিন প্যানেল থেকে জানানো হবে।"]);
+      }
       body = '<p class="policy-lead">নিচের প্রশ্নগুলোতে ক্লিক করলে উত্তর দেখতে পাবেন।</p>' +
         qa.map(function (x) {
           return '<details class="policy-q"><summary>' + esc(x[0]) + "</summary><p>" + esc(x[1]) + "</p></details>";
@@ -1219,27 +1318,40 @@
     var u = state.user;
     var plan = planById(u.plan_id);
     var admin = u.role === "admin";
+    var freeOnly = !admin && !isPaidActive();
     var days = daysLeft(u.subscription_end);
     var pct = 0;
-    if (!admin && u.subscription_start && u.subscription_end) {
+    if (!admin && !freeOnly && u.subscription_start && u.subscription_end) {
       var s = Date.parse(u.subscription_start), e = Date.parse(u.subscription_end), n = Date.now();
       if (!isNaN(s) && !isNaN(e) && e > s) pct = Math.max(0, Math.min(100, Math.round(((n - s) / (e - s)) * 100)));
     }
+    var badgeText = admin ? "অ্যাডমিন অ্যাক্সেস" : (freeOnly ? "ফ্রি অ্যাক্সেস সক্রিয়" : "সাবস্ক্রিপশন সক্রিয়");
+    var planLine = admin ? "সব টেন্ডার ও অ্যাডমিন প্যানেল"
+      : (freeOnly ? "সব টেন্ডার বিনামূল্যে" : (plan ? (plan.name_bn || plan.name) : "প্ল্যান"));
+    var expiryHTML = admin
+      ? '<div class="account-expiry"><small>মেয়াদ</small><b>আনলিমিটেড</b></div>'
+      : (freeOnly
+        ? '<div class="account-expiry"><small>অ্যাক্সেস</small><b>ফ্রি (লগইন)</b></div>'
+        : '<div class="account-expiry"><small>মেয়াদ শেষ</small><b>' + esc(fmtDate(u.subscription_end)) + "</b></div>");
+    var periodHTML = admin ? ""
+      : (freeOnly
+        ? '<p class="muted-text" style="margin:6px 0 0">এখন লগইন করা সব ইউজারের জন্য সব টেন্ডার বিনামূল্যে দেখা যাচ্ছে — কোনো পেমেন্ট লাগছে না।</p>'
+        : '<div class="sub-progress"><div style="width:' + pct + '%"></div></div>' +
+          '<p class="muted-text" style="margin:6px 0 0">বাকি ' + Math.max(0, days == null ? 0 : days) + " দিন · শুরু " + esc(fmtDate(u.subscription_start)) + "</p>");
+    var payButtons = freeOnly ? "" :
+      '<button type="button" class="btn" data-account-upload="1">📎 পেমেন্ট স্ক্রিনশট আপলোড</button>' +
+      '<button type="button" class="btn" data-account-renew="1">💳 প্ল্যান রিনিউ / পেমেন্ট</button>';
     return '' +
       '<div class="sheet-head">' +
         '<div><h2 id="mTitle">আমার অ্যাকাউন্ট</h2><p class="muted-text" style="margin:2px 0 0">' + esc(u.name || "") + " · " + esc(u.email || "") + "</p></div>" +
         '<button class="close" type="button" data-close aria-label="বন্ধ">✕</button>' +
       "</div>" +
-      '<div class="account-status">' +
-        '<div><span class="status-badge ' + (admin ? "status-active" : "status-active") + '">' + (admin ? "অ্যাডমিন অ্যাক্সেস" : "সাবস্ক্রিপশন সক্রিয়") + "</span>" +
-          '<div class="account-plan">' + esc(admin ? "সব টেন্ডার ও অ্যাডমিন প্যানেল" : (plan ? (plan.name_bn || plan.name) : "প্ল্যান")) + "</div></div>" +
-        (admin
-          ? '<div class="account-expiry"><small>মেয়াদ</small><b>আনলিমিটেড</b></div>'
-          : '<div class="account-expiry"><small>মেয়াদ শেষ</small><b>' + esc(fmtDate(u.subscription_end)) + "</b></div>") +
+      '<div class="account-status' + (freeOnly ? " free-account" : "") + '">' +
+        '<div><span class="status-badge status-active">' + badgeText + "</span>" +
+          '<div class="account-plan">' + esc(planLine) + "</div></div>" +
+        expiryHTML +
       "</div>" +
-      (admin ? "" :
-        '<div class="sub-progress"><div style="width:' + pct + '%"></div></div>' +
-        '<p class="muted-text" style="margin:6px 0 0">বাকি ' + Math.max(0, days == null ? 0 : days) + " দিন · শুরু " + esc(fmtDate(u.subscription_start)) + "</p>") +
+      periodHTML +
       '<div class="detail-grid">' +
         '<div class="box"><small>নাম</small><b>' + esc(u.name || "—") + "</b></div>" +
         '<div class="box"><small>মোবাইল</small><b>' + esc(u.phone || "—") + "</b></div>" +
@@ -1250,8 +1362,7 @@
       '<div class="detail-actions">' +
         (admin ? '<a class="btn primary" href="admin.html">⚙️ অ্যাডমিন প্যানেল</a>' : "") +
         '<button type="button" class="btn primary" data-account-docs="1">📁 বিডার ফাইল / ওয়ার্ক অর্ডার আপলোড</button>' +
-        '<button type="button" class="btn" data-account-upload="1">📎 পেমেন্ট স্ক্রিনশট আপলোড</button>' +
-        '<button type="button" class="btn" data-account-renew="1">💳 প্ল্যান রিনিউ / পেমেন্ট</button>' +
+        payButtons +
         '<button type="button" class="btn" data-account-password="1">🔑 পাসওয়ার্ড বদলান</button>' +
         '<button type="button" class="btn" data-account-refresh="1">🔄 স্ট্যাটাস রিফ্রেশ</button>' +
         '<button type="button" class="btn" data-policy="faq">❓ সহায়তা / FAQ</button>' +
@@ -1262,7 +1373,9 @@
         ? '<div class="section-block"><h3 style="font-size:14px;margin:0 0 8px">সাম্প্রতিক পেমেন্ট</h3><div class="table-wrap">' + historyHTML(state.paymentRequests.slice(0, 5)) + "</div></div>"
         : "") +
       (admin ? "" : '<p class="device-lock-note">🔒 এই আইডি একটি মোবাইলে বাঁধা। অন্য মোবাইলে লগইন করা যাবে না। মোবাইল বদলালে আগে পুরোনো মোবাইলে লগআউট করুন, না হলে অ্যাডমিনকে ডিভাইস রিসেট করতে বলুন।</p>') +
-      '<p class="note">মেয়াদ শেষ হওয়ার আগে রিনিউ করলে নতুন দিনগুলো আগের মেয়াদের শেষ থেকে যোগ হবে।</p>';
+      (freeOnly
+        ? '<p class="note">🎁 ফ্রি মোড চালু আছে — লগইন থাকলেই সব টেন্ডার দেখতে পাবেন। ভবিষ্যতে পেমেন্ট চালু হলে এই অ্যাকাউন্ট থেকেই প্ল্যান নেওয়া যাবে।</p>'
+        : '<p class="note">মেয়াদ শেষ হওয়ার আগে রিনিউ করলে নতুন দিনগুলো আগের মেয়াদের শেষ থেকে যোগ হবে।</p>');
   }
   function openAccount() {
     if (!state.user || !isActive()) return;
@@ -2867,7 +2980,9 @@
           '<button class="btn" type="button" data-share-app="1">📲 বন্ধুকে ইনস্টল লিংক পাঠান</button>' +
           '<button class="btn" type="button" data-close>পরে করব</button>' +
         '</div>' +
-        '<p class="note">ইনস্টল করা অ্যাপ নিজে থেকেই আপডেট হয়। টেন্ডার দেখতে সাবস্ক্রিপশন লাগবে।</p>' +
+        '<p class="note">' + (freeModeOn()
+          ? "ইনস্টল করা অ্যাপ নিজে থেকেই আপডেট হয়। লগইন করলেই সব টেন্ডার বিনামূল্যে।"
+          : "ইনস্টল করা অ্যাপ নিজে থেকেই আপডেট হয়। টেন্ডার দেখতে সাবস্ক্রিপশন লাগবে।") + "</p>" +
       '</div>';
     openModal();
     syncInstallLandingHint();
@@ -3030,6 +3145,15 @@
     syncDemoBanner();
   }
 
+  /* ---------- app usage analytics (fire-and-forget) ---------- */
+  function trackOpen(installedNow) {
+    if (!state.user) return;
+    lastTrackAt = Date.now();
+    try {
+      Cloud.trackAppOpen({ installed: !!installedNow, version: APP_VERSION });
+    } catch (e) {}
+  }
+
   /* ---------- data loading ---------- */
   function refreshMe() {
     return Cloud.getMe().then(function (data) {
@@ -3044,12 +3168,14 @@
     state.paymentRequests = data.paymentRequests || [];
     updateTopbar();
     route();
+    trackOpen();
   }
   function refreshStatus(showToast) {
-    return refreshMe().then(function () {
+    return refreshBootstrap().then(refreshMe).then(function () {
       route();
       if (showToast) {
-        if (isActive()) toast("স্ট্যাটাস আপডেট হয়েছে ✅", "success");
+        if (isFreeOnly()) toast("ফ্রি অ্যাক্সেস সক্রিয় ✅ সব টেন্ডার দেখতে পারবেন।", "success");
+        else if (isActive()) toast("স্ট্যাটাস আপডেট হয়েছে ✅", "success");
         else toast("এখনো সক্রিয় হয়নি — অ্যাডমিন অনুমোদনের অপেক্ষা করুন।");
       }
     }).catch(function (err) {
@@ -3166,17 +3292,35 @@
     syncDemoBanner();
   }
   function reloadTenders() {
-    if (!state.user || !isActive() || state.view !== "tenders") return;
-    if ($("#appShell").classList.contains("hidden")) return;
-    pruneExpiredTenders();
-    Cloud.checkDevice().then(function (ok) {
-      if (!ok) { handleDeviceLoss({ message: "DEVICE_MISMATCH" }); return; }
-      loadTenders(true);
-    }).catch(function (err) {
-      if (handleAuthLoss(err)) return;
-      /* network hiccup while checking: keep showing tenders */
-      if (isDeviceError(err)) { handleDeviceLoss(err); return; }
-      loadTenders(true);
+    if (!state.user) return Promise.resolve();
+    /* Refresh settings/plans first so an admin free-mode toggle applies here. */
+    return refreshBootstrap().then(function () {
+      if (!state.user) return;
+      if (!isActive()) {
+        if (state.tendersLoaded || (state.tenders && state.tenders.length)) {
+          state.tenders = [];
+          state.tendersLoaded = false;
+          syncMeta = null;
+          clearTenderCache();
+        }
+        if ($("#paywallView").classList.contains("hidden") || state.view === "tenders") route();
+        return;
+      }
+      if (state.view !== "tenders") return;
+      if ($("#appShell").classList.contains("hidden")) {
+        route();
+        if (state.view !== "tenders" || $("#appShell").classList.contains("hidden")) return;
+      }
+      pruneExpiredTenders();
+      return Cloud.checkDevice().then(function (ok) {
+        if (!ok) { handleDeviceLoss({ message: "DEVICE_MISMATCH" }); return; }
+        loadTenders(true);
+      }).catch(function (err) {
+        if (handleAuthLoss(err)) return;
+        /* network hiccup while checking: keep showing tenders */
+        if (isDeviceError(err)) { handleDeviceLoss(err); return; }
+        loadTenders(true);
+      });
     });
   }
 
@@ -3255,7 +3399,9 @@
           state.documents = [];
           state.docsLoaded = false;
           onMe(data);
-          toast("রেজিস্ট্রেশন সফল — এখন পেমেন্ট ধাপ পূরণ করুন ✅", "success");
+          toast(isActive()
+            ? "রেজিস্ট্রেশন সফল — সব টেন্ডার বিনামূল্যে দেখতে পারবেন ✅"
+            : "রেজিস্ট্রেশন সফল — এখন পেমেন্ট ধাপ পূরণ করুন ✅", "success");
         });
       }).catch(function (err) {
         toast(Cloud.errorMessage(err), "error");
@@ -3643,10 +3789,14 @@
       hideInstallBanner();
       toast("অ্যাপ ইনস্টল হয়েছে ✅", "success");
       syncInstallUI();
+      trackOpen(true);
     });
 
     document.addEventListener("visibilitychange", function () {
-      if (!document.hidden) { pruneExpiredTenders(); reloadTenders(); }
+      if (document.hidden) return;
+      pruneExpiredTenders();
+      reloadTenders();
+      if (state.user && (Date.now() - lastTrackAt) > 15 * 60 * 1000) trackOpen();
     });
     setInterval(function () { if (!document.hidden) reloadTenders(); }, 5 * 60 * 1000);
     setInterval(function () { if (!document.hidden) pruneExpiredTenders(); }, 60 * 1000);
@@ -3688,6 +3838,7 @@
         state.allPlans = b.allPlans || b.plans || [];
         state.settings = b.settings || {};
         renderPublicPlans();
+        syncModeUI();
         syncSupportLinks();
       }).catch(function () {
         renderPublicPlans();
