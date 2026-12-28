@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=42">
+<link rel="stylesheet" href="styles.css?v=43">
 </head>
 <body>
 
@@ -54,6 +54,7 @@
       <div>
         <h1>অ্যাডমিন প্যানেল</h1>
         <p id="adminWho" class="muted-text"></p>
+        <div id="modeBadge" class="mode-badge hidden"></div>
       </div>
       <a class="btn" href="index.html">অ্যাপ দেখুন →</a>
     </div>
@@ -67,6 +68,7 @@
         <button type="button" class="admin-subtab active" data-tab="payments">💳 পেমেন্ট যাচাই <span class="cnt" id="cntPending"></span></button>
         <button type="button" class="admin-subtab" data-tab="customers">👥 কাস্টমার ও সাবস্ক্রিপশন</button>
         <button type="button" class="admin-subtab" data-tab="documents">📁 কাস্টমার ডকুমেন্ট</button>
+        <button type="button" class="admin-subtab" data-tab="usage">📊 ব্যবহার ও ইনস্টল</button>
         <button type="button" class="admin-subtab" data-tab="settings">⚙️ প্ল্যান ও UPI সেটিংস</button>
         <button type="button" class="admin-subtab" data-tab="tenders">📄 টেন্ডার তালিকা</button>
       </div>
@@ -92,10 +94,18 @@
         <div id="documentsTable" class="table-wrap"></div>
       </div>
 
+      <div id="tabUsage" class="admin-panel hidden">
+        <div id="usagePanel"></div>
+      </div>
+
       <div id="tabSettings" class="admin-panel hidden">
         <div class="admin-split">
           <form id="settingsForm" class="card-inset stack-form">
             <h3>সাইট ও UPI সেটিংস</h3>
+            <div class="free-mode-box">
+              <label class="check-row"><input type="checkbox" name="free_mode"> 🎁 ফ্রি মোড চালু (লগইন করলেই সব টেন্ডার ফ্রি)</label>
+              <p class="muted-text" style="margin:0">চালু থাকলে লগইন করা সব কাস্টমার (স্থগিত অ্যাকাউন্ট ছাড়া) বিনামূল্যে টেন্ডার দেখতে পাবে; পেমেন্ট ও প্ল্যানের বাটন অ্যাপে লুকানো থাকবে। বক্সটি খালি রেখে সেভ করলেই আগের সাবস্ক্রিপশন পেমেন্ট সিস্টেম ফিরে আসবে — প্ল্যান, UPI ও পুরোনো পেমেন্ট রেকর্ড সব অক্ষত থাকে।</p>
+            </div>
             <div class="grid-2">
               <label>অ্যাপের নাম<input type="text" name="app_name"></label>
               <label>সাবটাইটেল<input type="text" name="app_subtitle"></label>
@@ -133,7 +143,7 @@
       </div>
 
       <div id="tabTenders" class="admin-panel hidden">
-        <div class="notice">ℹ️ টেন্ডার স্বয়ংক্রিয়ভাবে সরকারি পোর্টাল থেকে সংগ্রহ হয়ে Supabase-এ জমা হয় (GitHub Actions / লোকাল টাস্ক)। অ্যাপে টেন্ডার শুধু সক্রিয় সাবস্ক্রাইবার ও অ্যাডমিন দেখতে পান।</div>
+        <div class="notice">ℹ️ টেন্ডার স্বয়ংক্রিয়ভাবে সরকারি পোর্টাল থেকে সংগ্রহ হয়ে Supabase-এ জমা হয় (GitHub Actions / লোকাল টাস্ক)। অ্যাপে টেন্ডার সক্রিয় সাবস্ক্রাইবার ও অ্যাডমিন দেখতে পান; ফ্রি মোড চালু থাকলে লগইন করা সব কাস্টমারও (স্থগিত ছাড়া) দেখতে পান।</div>
         <div id="tendersTable" class="table-wrap"></div>
       </div>
     </div>
@@ -146,8 +156,8 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="supabase-config.js?v=42"></script>
-<script src="cloud.js?v=42"></script>
-<script src="admin.js?v=42"></script>
+<script src="supabase-config.js?v=43"></script>
+<script src="cloud.js?v=43"></script>
+<script src="admin.js?v=43"></script>
 </body>
 </html>
