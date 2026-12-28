@@ -24,6 +24,8 @@
     plans: [],
     settings: {},
     tenders: [],
+    appStats: null,
+    appStatsAt: 0,
     tab: "payments",
     review: null,
     customerQuery: ""
@@ -81,6 +83,10 @@
       btn.disabled = false;
       if (btn.dataset.label) btn.textContent = btn.dataset.label;
     }
+  }
+  function settingOn(v) {
+    var s = String(v == null ? "" : v).trim().toLowerCase();
+    return s === "true" || s === "1" || s === "on" || s === "yes";
   }
   function rawError(err) { return String((err && err.message) || err || ""); }
   function isAuthError(err) {
@@ -175,7 +181,8 @@
       Cloud.adminListPlans(),
       Cloud.getBootstrap().catch(function () { return { settings: {} }; }),
       Cloud.listTenders().catch(function () { return []; }),
-      Cloud.adminListDocuments().catch(function () { return []; })
+      Cloud.adminListDocuments().catch(function () { return []; }),
+      Cloud.adminAppStats().catch(function () { return null; })
     ]).then(function (res) {
       state.payments = res[0] || [];
       state.customers = res[1] || [];
@@ -183,6 +190,8 @@
       state.settings = (res[3] && res[3].settings) || {};
       state.tenders = res[4] || [];
       state.documents = res[5] || [];
+      state.appStats = res[6] || null;
+      state.appStatsAt = Date.now();
       renderStats();
       renderCurrentTab();
       startPayPoll();
@@ -199,11 +208,20 @@
     function card(label, value) {
       return '<div class="stat-card"><div class="stat-label">' + esc(label) + '</div><div class="stat-value">' + esc(value) + "</div></div>";
     }
+    var st = state.appStats || {};
     $("#adminStats").innerHTML =
       card("মোট কাস্টমার", customers.length) +
       card("সক্রিয় সাবস্ক্রিপশন", activeCount) +
+      card("আজ অ্যাপ ব্যবহারকারী", st.active_today != null ? st.active_today : "—") +
+      card("মোট ইনস্টল (আনুমানিক)", st.installed_devices != null ? st.installed_devices : "—") +
       card("পেন্ডিং পেমেন্ট", pending) +
       card("মোট টেন্ডার", state.tenders.length);
+    var modeBadge = $("#modeBadge");
+    if (modeBadge) {
+      var freeOn = settingOn(state.settings.free_mode);
+      modeBadge.classList.toggle("hidden", !freeOn);
+      modeBadge.innerHTML = freeOn ? '<span class="pill-badge">🎁 ফ্রি মোড চালু — লগইন করলেই সব টেন্ডার ফ্রি</span>' : "";
+    }
     $("#cntPending").textContent = pending ? String(pending) : "";
     // Update pending pill/bar UI
     var pill = $("#pendingPill");
@@ -237,15 +255,105 @@
     $$(".admin-subtab").forEach(function (b) {
       b.classList.toggle("active", b.getAttribute("data-tab") === state.tab);
     });
-    var map = { payments: "tabPayments", customers: "tabCustomers", documents: "tabDocuments", settings: "tabSettings", tenders: "tabTenders" };
+    var map = { payments: "tabPayments", customers: "tabCustomers", documents: "tabDocuments", usage: "tabUsage", settings: "tabSettings", tenders: "tabTenders" };
     Object.keys(map).forEach(function (k) {
       $("#" + map[k]).classList.toggle("hidden", state.tab !== k);
     });
     if (state.tab === "payments") renderPayments();
     else if (state.tab === "customers") renderCustomers();
     else if (state.tab === "documents") renderDocuments();
+    else if (state.tab === "usage") renderUsage();
     else if (state.tab === "settings") renderSettings();
     else if (state.tab === "tenders") renderTenders();
+  }
+
+  /* ---------- usage & install analytics ---------- */
+  function statTile(label, value, sub) {
+    return '<div class="usage-tile"><span>' + esc(label) + "</span><b>" + esc(value) + "</b>" + (sub ? "<small>" + esc(sub) + "</small>" : "") + "</div>";
+  }
+  function renderUsage() {
+    var el = $("#usagePanel");
+    if (!el) return;
+    var st = state.appStats;
+    if (!st) {
+      el.innerHTML = '<div class="usage-head"><div><h3>📊 অ্যাপ ব্যবহার ও ইনস্টল</h3></div>' +
+        '<button type="button" class="btn sm" data-usage-refresh="1">🔄 রিফ্রেশ</button></div>' +
+        '<p class="muted-text">ব্যবহারের তথ্য এখনো লোড হয়নি। রিফ্রেশ চাপুন অথবা কেউ অ্যাপ খুললে এখানে তথ্য আসবে।</p>';
+      return;
+    }
+    var today = st.today ? fmtDate(st.today) : "আজ";
+    var series = Array.isArray(st.series) ? st.series : [];
+    var maxDev = 1;
+    series.forEach(function (d) { if (Number(d.devices) > maxDev) maxDev = Number(d.devices); });
+    var bars = series.map(function (d) {
+      var n = Number(d.devices) || 0;
+      var h = n > 0 ? Math.max(8, Math.round((n / maxDev) * 100)) : 0;
+      var dt = new Date(String(d.day) + "T00:00:00");
+      var dayLabel = isNaN(dt.getTime()) ? String(d.day).slice(8, 10) : dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
+      return '<div class="usage-bar-col" title="' + esc(d.day + " · ডিভাইস " + n + " · ওপেন " + (d.opens || 0)) + '">' +
+        '<span class="usage-bar-num">' + (n || "") + "</span>" +
+        '<div class="usage-bar-track"><i style="height:' + h + '%"></i></div>' +
+        '<span class="usage-bar-day">' + esc(dayLabel) + "</span>" +
+      "</div>";
+    }).join("");
+    var recent = Array.isArray(st.recent) ? st.recent : [];
+    var rows = recent.map(function (r) {
+      var who = r.name || "—";
+      var contact = [r.email, r.phone].filter(Boolean).join(" · ");
+      var dev = r.label || r.platform || "ডিভাইস";
+      var statusBits = r.installed
+        ? '<span class="status-badge status-approved">ইনস্টল</span>'
+        : '<span class="status-badge status-pending">ব্রাউজার</span>';
+      if (r.standalone_seen_at && !r.installed_at) statusBits += ' <span class="cell-sub">স্ট্যান্ডঅ্যালোন ওপেন</span>';
+      return "<tr>" +
+        "<td><b>" + esc(who) + "</b>" + (contact ? '<span class="cell-sub">' + esc(contact) + "</span>" : "") + "</td>" +
+        "<td>" + esc(dev) + (r.app_version ? '<span class="cell-sub">v' + esc(r.app_version) + "</span>" : "") + "</td>" +
+        "<td>" + statusBits + "</td>" +
+        "<td>" + esc(fmtDate(r.last_seen_at)) + "</td>" +
+        "<td>" + esc(fmtDate(r.first_seen_at)) + "</td>" +
+        "<td>" + esc(r.total_opens != null ? r.total_opens : "—") + "</td>" +
+      "</tr>";
+    }).join("");
+    var loadedAt = state.appStatsAt ? fmtDate(new Date(state.appStatsAt).toISOString()) : "";
+    el.innerHTML = '' +
+      '<div class="usage-head">' +
+        '<div><h3>📊 অ্যাপ ব্যবহার ও ইনস্টল</h3>' +
+          '<p class="muted-text" style="margin:2px 0 0">ভারতীয় সময় (IST) অনুযায়ী হিসাব · আজ ' + esc(today) + (loadedAt ? " · লোড " + esc(loadedAt) : "") + "</p></div>" +
+        '<button type="button" class="btn sm" data-usage-refresh="1">🔄 রিফ্রেশ</button>' +
+      "</div>" +
+      '<div class="usage-grid">' +
+        statTile("ইনস্টল করা ডিভাইস (আনুমানিক)", st.installed_devices != null ? st.installed_devices : "—", "ব্রাউজার ইনস্টল / স্ট্যান্ডঅ্যালোন ওপেন") +
+        statTile("আজ অ্যাপ খুলেছেন (ডিভাইস)", st.active_today != null ? st.active_today : "—", "আজ মোট ওপেন " + (st.opens_today != null ? st.opens_today : 0) + " বার") +
+        statTile("আজ সক্রিয় ইউজার", st.active_today_users != null ? st.active_today_users : "—", "") +
+        statTile("শেষ ৭ দিনে সক্রিয় ডিভাইস", st.active_7d != null ? st.active_7d : "—", "ইউজার " + (st.active_7d_users != null ? st.active_7d_users : 0)) +
+        statTile("শেষ ৩০ দিনে সক্রিয় ডিভাইস", st.active_30d != null ? st.active_30d : "—", "ইউজার " + (st.active_30d_users != null ? st.active_30d_users : 0)) +
+        statTile("মোট ট্র্যাক করা ডিভাইস", st.total_devices != null ? st.total_devices : "—", "মোট রেজিস্টার্ড কাস্টমার " + (st.registered_users != null ? st.registered_users : 0)) +
+      "</div>" +
+      '<div class="usage-card">' +
+        '<h4>শেষ ১৪ দিনের দৈনিক ব্যবহার <small>(যত ডিভাইস অ্যাপ খুলেছে)</small></h4>' +
+        (series.length ? '<div class="usage-bars">' + bars + "</div>" : '<p class="muted-text">এখনো কোনো ব্যবহারের তথ্য নেই।</p>') +
+      "</div>" +
+      '<div class="usage-card">' +
+        '<h4>সাম্প্রতিক ডিভাইস <small>(' + recent.length + "টি দেখানো হচ্ছে)</small></h4>" +
+        (recent.length
+          ? '<div class="table-wrap"><table><thead><tr><th>কাস্টমার</th><th>ডিভাইস</th><th>অবস্থা</th><th>শেষবার খুলেছেন</th><th>প্রথমবার</th><th>ওপেন</th></tr></thead><tbody>' + rows + "</tbody></table></div>"
+          : '<p class="muted-text">এখনো কোনো ডিভাইস থেকে অ্যাপ খোলা হয়নি। কেউ লগইন করে অ্যাপ খুললেই এখানে দেখাবে।</p>') +
+      "</div>" +
+      '<p class="usage-note">ℹ️ ইনস্টল সংখ্যা আনুমানিক: অ্যান্ড্রয়েড/ডেস্কটপে ব্রাউজারের “ইনস্টল” ইভেন্ট এবং হোম-স্ক্রিন থেকে খোলা (স্ট্যান্ডঅ্যালোন মোড) গণনা করা হয়। আইফোনে Safari থেকে হোম স্ক্রিনে যোগ করে অ্যাপ খুললে তবেই গণনা হয় — শুধু হোম স্ক্রিনে যোগ করলে আলাদা তথ্য পাওয়া যায় না। একই ফোনের ব্রাউজার ও ইনস্টল করা অ্যাপ আলাদা ডিভাইস হিসেবে দেখাতে পারে।</p>';
+  }
+  function refreshUsage(btn) {
+    if (btn) setBusy(btn, true, "রিফ্রেশ হচ্ছে…");
+    return Cloud.adminAppStats().then(function (st) {
+      state.appStats = st || null;
+      state.appStatsAt = Date.now();
+      renderStats();
+      renderUsage();
+      toast("ব্যবহারের তথ্য আপডেট হয়েছে ✅", "success");
+    }).catch(function (err) {
+      if (handleErr(err)) return;
+      toast(Cloud.errorMessage(err), "error");
+      if (btn) setBusy(btn, false);
+    });
   }
 
   /* ---------- payments ---------- */
@@ -675,12 +783,15 @@
   }
 
   /* ---------- settings & plans ---------- */
-  var SETTING_KEYS = ["app_name", "app_subtitle", "support_phone", "support_email", "admin_upi_id", "admin_upi_name", "payment_instructions"];
+  var SETTING_KEYS = ["app_name", "app_subtitle", "support_phone", "support_email", "admin_upi_id", "admin_upi_name", "payment_instructions", "free_mode"];
 
   function renderSettings() {
     var form = $("#settingsForm");
     SETTING_KEYS.forEach(function (k) {
-      if (form.elements[k]) form.elements[k].value = state.settings[k] || "";
+      var el = form.elements[k];
+      if (!el) return;
+      if (el.type === "checkbox") el.checked = settingOn(state.settings[k]);
+      else el.value = state.settings[k] || "";
     });
     var box = $("#plansEditor");
     if (!state.plans.length) {
@@ -710,7 +821,10 @@
   function saveSettings(form) {
     var fd = new FormData(form);
     var vals = {};
-    SETTING_KEYS.forEach(function (k) { vals[k] = String(fd.get(k) || "").trim(); });
+    SETTING_KEYS.forEach(function (k) {
+      if (k === "free_mode") vals[k] = (form.elements.free_mode && form.elements.free_mode.checked) ? "true" : "false";
+      else vals[k] = String(fd.get(k) || "").trim();
+    });
     if (!vals.admin_upi_id) { toast("Admin UPI ID দিন।", "error"); return; }
     if (!vals.app_name) vals.app_name = "E solution.in";
     var btn = form.querySelector('button[type="submit"]');
@@ -915,6 +1029,9 @@
 
       var docShot = e.target.closest("[data-doc-shot]");
       if (docShot) { openDocModal(docShot.getAttribute("data-doc-shot")); return; }
+
+      var usageRefresh = e.target.closest("[data-usage-refresh]");
+      if (usageRefresh) { refreshUsage(usageRefresh); return; }
 
       var devReset = e.target.closest("[data-device-reset]");
       if (devReset) { triggerDeviceReset(devReset); return; }
