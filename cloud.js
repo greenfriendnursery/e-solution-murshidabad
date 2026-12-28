@@ -42,6 +42,12 @@
     }
     return id;
   }
+  function isStandaloneWeb() {
+    try {
+      return !!((window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+        window.navigator.standalone === true);
+    } catch (e) { return false; }
+  }
   function deviceLabel() {
     var ua = navigator.userAgent || "";
     var os = "Device";
@@ -57,12 +63,7 @@
     else if (/Firefox\//i.test(ua)) br = "Firefox";
     else if (/Chrome\//i.test(ua)) br = "Chrome";
     else if (/Safari\//i.test(ua)) br = "Safari";
-    var standalone = false;
-    try {
-      standalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
-        window.navigator.standalone === true;
-    } catch (e) {}
-    return (os + " · " + br + (standalone ? " · অ্যাপ" : "")).slice(0, 120);
+    return (os + " · " + br + (isStandaloneWeb() ? " · অ্যাপ" : "")).slice(0, 120);
   }
 
   function CloudError(message, data) {
@@ -404,6 +405,18 @@
 
   function checkDevice() {
     return rpc("check_device", { p_device_id: deviceId() }).then(function (ok) { return ok === true; });
+  }
+
+  /* ---------- app usage / install analytics (fire-and-forget) ---------- */
+  function trackAppOpen(opts) {
+    opts = opts || {};
+    return rpc("track_app_open", {
+      p_device_id: deviceId(),
+      p_label: deviceLabel(),
+      p_installed: !!opts.installed,
+      p_standalone: isStandaloneWeb(),
+      p_version: String(opts.version || "")
+    }).catch(function () { return null; });
   }
 
   function getMe() {
@@ -790,6 +803,9 @@
   function adminSetPassword(userId, password) {
     return rpc("admin_set_password", { p_user_id: userId, p_password: password });
   }
+  function adminAppStats() {
+    return rpc("admin_app_stats", {});
+  }
 
   /* ---------- friendly errors ---------- */
   function errorMessage(err) {
@@ -857,6 +873,7 @@
     deviceId: deviceId,
     deviceLabel: deviceLabel,
     checkDevice: checkDevice,
+    trackAppOpen: trackAppOpen,
     getMe: getMe,
     getBootstrap: getBootstrap,
     listTenders: listTenders,
@@ -878,6 +895,7 @@
     adminUpdatePlan: adminUpdatePlan,
     adminUpdateSettings: adminUpdateSettings,
     adminResetDevice: adminResetDevice,
+    adminAppStats: adminAppStats,
     effectiveStatus: effectiveStatus,
     errorMessage: errorMessage
   };
