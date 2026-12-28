@@ -574,7 +574,7 @@ td code{background:#fff4e8;color:#9a3412;padding:2px 6px;border-radius:6px;font-
 .admin-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:2px 0 14px}
 .admin-head h1{font-size:21px;margin:0;letter-spacing:-.3px}
 .admin-head p{margin:2px 0 0}
-.stats-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.stats-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}
 .stat-card{background:#fff;border:1px solid var(--line);border-radius:13px;padding:12px 14px;box-shadow:var(--shadow)}
 .stat-label{font-size:11.5px;color:var(--muted);font-weight:800}
 .stat-value{font-size:22px;font-weight:900;color:var(--navy);margin-top:2px;line-height:1.2}
@@ -826,3 +826,55 @@ td code{background:#fff4e8;color:#9a3412;padding:2px 6px;border-radius:6px;font-
 .pw-gen-row{display:flex;gap:7px;align-items:center;margin-top:-2px}
 .pw-gen-row input{flex:1;min-width:0}
 .security-card{margin-top:14px}
+
+/* ============ v43: free mode (login-based) + usage analytics ============ */
+.grid-2.single-col{grid-template-columns:1fr}
+.free-banner{
+  display:flex;flex-direction:column;gap:3px;margin:0 0 14px;
+  background:linear-gradient(135deg,#ecfdf5,#f0fdf4);border:1px solid #86efac;border-radius:16px;
+  padding:13px 16px;color:#14532d;font-size:13.5px;line-height:1.6;box-shadow:0 4px 14px rgba(5,150,105,.08);
+}
+.free-banner b{font-size:15px;color:#166534}
+.free-banner span{color:#166534}
+.free-banner.hidden{display:none}
+.account-status.free-account{background:linear-gradient(135deg,#f0fdf4,#fffaf6);border-color:#bbf7d0}
+.free-mode-box{
+  background:linear-gradient(135deg,#f0fdf4,#f7fee7);border:1px solid #bbf7d0;border-radius:13px;
+  padding:11px 12px;display:flex;flex-direction:column;gap:6px;
+}
+.free-mode-box .check-row{font-size:13.5px;color:#14532d}
+.free-mode-box .muted-text{font-size:11.5px;line-height:1.6}
+.mode-badge{margin-top:6px}
+.mode-badge.hidden{display:none}
+.mode-badge .pill-badge{background:#ecfdf5;color:#166534;border:1px solid #86efac}
+.usage-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.usage-head h3{margin:0;font-size:16px}
+.usage-head .btn{flex:none}
+.usage-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.usage-tile{
+  background:#fffaf6;border:1px solid var(--line);border-radius:13px;padding:11px 12px;min-width:0;
+  display:flex;flex-direction:column;gap:2px;
+}
+.usage-tile span{font-size:11.5px;font-weight:800;color:var(--muted);line-height:1.4}
+.usage-tile b{font-size:23px;font-weight:900;color:var(--navy);line-height:1.2}
+.usage-tile small{font-size:10.5px;color:var(--muted);line-height:1.45;font-weight:700}
+.usage-card{background:#fffaf6;border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}
+.usage-card h4{margin:0 0 10px;font-size:13px;color:#473930}
+.usage-card h4 small{font-weight:700;color:var(--muted);font-size:11px}
+.usage-bars{display:flex;align-items:flex-end;gap:4px;height:138px;padding:4px 2px 0}
+.usage-bar-col{flex:1 1 0;min-width:0;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px}
+.usage-bar-num{font-size:10.5px;font-weight:800;color:#9a3412;line-height:1;min-height:11px}
+.usage-bar-track{width:100%;max-width:26px;height:88px;display:flex;align-items:flex-end;justify-content:center}
+.usage-bar-track i{display:block;width:100%;border-radius:6px 6px 2px 2px;background:linear-gradient(180deg,#fb923c,#ea580c);min-height:0}
+.usage-bar-day{font-size:9.5px;font-weight:700;color:var(--muted);white-space:nowrap;line-height:1.2}
+.usage-note{font-size:11.5px;color:var(--muted);line-height:1.65;background:#fffaf6;border:1px dashed var(--line);border-radius:12px;padding:10px 12px;margin:0}
+@media(max-width:860px){
+  .usage-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:640px){
+  .usage-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .usage-tile b{font-size:20px}
+  .usage-bars{gap:2px;height:126px}
+  .usage-bar-track{height:78px;max-width:20px}
+  .usage-bar-day{font-size:8.5px}
+}
